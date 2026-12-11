@@ -8,6 +8,13 @@
       "when": 1796972079692,
       "tag": "0000_create_field_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796973178112,
+      "tag": "0001_close_direct_field_reports_access",
+      "breakpoints": true
     }
   ]
 }

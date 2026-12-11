@@ -49,9 +49,9 @@ Common findings:
 ## Architecture
 
 - All writes to `field_reports` go through the database functions `sync_field_report` and
-  `update_field_report_assignment`; the table grants only SELECT. Why: deduplication,
+  `update_field_report_assignment`; the table has no grants and no policies for app roles. Why: deduplication,
   validation and priority scoring must run in one place and cannot be bypassed.
-- Read reports with `get_field_reports`, not a plain table select. Why: it refreshes the
+- Read reports with `get_field_reports`, never a plain table select (direct selects are denied). Why: it refreshes the
   stored priority scores, which grow with a report's age.
 - The network simulation lives only in `src/hooks/use-outbox.ts` (delay, packet loss,
   offline) and never touches the coordinator dashboard's requests. Why: it models the
