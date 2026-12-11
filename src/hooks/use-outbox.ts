@@ -3,13 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import {
+  MAX_AUTO_RETRIES,
   TELEMETRY_MAX_EVENTS,
+  computeBackoffDelayMs,
   effectivePacketLoss,
   isPacketDropped,
   type NetworkSettings,
   type TelemetryEvent,
 } from "@/lib/network-sim";
 import {
+  compareOutboxPriority,
   createOutboxItem,
   loadOutbox,
   needsSync,
@@ -17,7 +20,13 @@ import {
   toApiSyncPayload,
   type OutboxItem,
 } from "@/lib/outbox";
-import { resolveZoneCoords, toApiCategory, type ApiSyncPayload, type ReportInput } from "@/lib/reports";
+import {
+  extractLocationMetadata,
+  resolveZoneCoords,
+  toApiCategory,
+  type ApiSyncPayload,
+  type ReportInput,
+} from "@/lib/reports";
 import { REPORTS_QUERY_KEY, syncReportsHttp } from "@/lib/reports-api";
 
 function wait(ms: number): Promise<void> {
@@ -28,6 +37,19 @@ function wait(ms: number): Promise<void> {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Could not reach /api/reports/sync";
+}
+
+function cryptoJitterUnit(): number {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return (buf[0] ?? 0) / 0x1_0000_0000;
+    }
+  } catch {
+    // Fallback to zero jitter if crypto is unavailable.
+  }
+  return 0;
 }
 
 /** The device's outbox: saved locally first, sent through the Network Chaos Simulator. */
@@ -44,6 +66,25 @@ export function useOutbox(network: NetworkSettings) {
   const inFlight = useRef(new Set<string>());
   const flushing = useRef(false);
   const previousState = useRef(network.state);
+  const retryTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const sendItemRef = useRef<
+    ((id: string, options?: { isRetry?: boolean }) => Promise<void>) | null
+  >(null);
+
+  const clearBackoffTimer = useCallback((id: string) => {
+    const existing = retryTimers.current.get(id);
+    if (existing !== undefined) {
+      clearTimeout(existing);
+      retryTimers.current.delete(id);
+    }
+  }, []);
+
+  const clearAllBackoffTimers = useCallback(() => {
+    for (const timer of retryTimers.current.values()) {
+      clearTimeout(timer);
+    }
+    retryTimers.current.clear();
+  }, []);
 
   const pushTelemetry = useCallback((event: Omit<TelemetryEvent, "id" | "timestamp">) => {
     const entry: TelemetryEvent = {
@@ -72,6 +113,25 @@ export function useOutbox(network: NetworkSettings) {
     [commit],
   );
 
+  const scheduleAutoRetry = useCallback(
+    (item: OutboxItem, attemptNumber: number) => {
+      if (attemptNumber > MAX_AUTO_RETRIES) return;
+      if (networkRef.current.state === "offline") return;
+      clearBackoffTimer(item.id);
+      const delayMs = computeBackoffDelayMs(attemptNumber, cryptoJitterUnit());
+      const timer = setTimeout(() => {
+        retryTimers.current.delete(item.id);
+        if (networkRef.current.state === "offline") return;
+        const runner = sendItemRef.current;
+        if (runner) {
+          void runner(item.id, { isRetry: true });
+        }
+      }, delayMs);
+      retryTimers.current.set(item.id, timer);
+    },
+    [clearBackoffTimer],
+  );
+
   const sendItem = useCallback(
     async (id: string, options?: { isRetry?: boolean }) => {
       const item = itemsRef.current.find((entry) => entry.id === id);
@@ -90,6 +150,7 @@ export function useOutbox(network: NetworkSettings) {
         return;
       }
 
+      clearBackoffTimer(id);
       const attemptNumber = item.attempts + 1;
       const isRetryAttempt = Boolean(options?.isRetry) || item.attempts > 0;
       inFlight.current.add(id);
@@ -142,10 +203,12 @@ export function useOutbox(network: NetworkSettings) {
             packetLoss: loss,
             message: `Packet dropped #${item.client_uuid.slice(0, 8)} (${item.location}) at ${loss}% loss`,
           });
+          scheduleAutoRetry(item, attemptNumber);
           return;
         }
 
         const result = await syncReportsHttp([toApiSyncPayload(item)]);
+        clearBackoffTimer(id);
         patch(id, {
           status: "SENT",
           last_error: undefined,
@@ -175,16 +238,27 @@ export function useOutbox(network: NetworkSettings) {
           packetLoss: effectivePacketLoss(networkRef.current),
           message: `Sync failed #${item.client_uuid.slice(0, 8)} (${item.location}) — ${message}`,
         });
+        scheduleAutoRetry(item, attemptNumber);
       } finally {
         inFlight.current.delete(id);
       }
     },
-    [patch, pushTelemetry, queryClient],
+    [clearBackoffTimer, patch, pushTelemetry, queryClient, scheduleAutoRetry],
   );
 
-  /** Sends every PENDING and FAILED report, oldest first. */
+  useEffect(() => {
+    sendItemRef.current = sendItem;
+  }, [sendItem]);
+
+  useEffect(() => {
+    return () => {
+      clearAllBackoffTimers();
+    };
+  }, [clearAllBackoffTimers]);
+
+  /** Sends every PENDING and FAILED report in priority order (Medical/Rescue & highest urgency first). */
   const syncAll = useCallback(
-    async (options?: { silent?: boolean; isRetry?: boolean }) => {
+    async (options?: { silent?: boolean; isRetry?: boolean; onlyFailed?: boolean }) => {
       if (networkRef.current.state === "offline") {
         if (!options?.silent) {
           pushTelemetry({
@@ -198,8 +272,8 @@ export function useOutbox(network: NetworkSettings) {
       }
       if (flushing.current) return;
       const queue = itemsRef.current
-        .filter(needsSync)
-        .toSorted((a, b) => a.client_timestamp - b.client_timestamp);
+        .filter((entry) => (options?.onlyFailed ? entry.status === "FAILED" : needsSync(entry)))
+        .toSorted(compareOutboxPriority);
       if (queue.length === 0) {
         if (!options?.silent) toast.info("Nothing to sync. The outbox is up to date.");
         return;
@@ -216,8 +290,10 @@ export function useOutbox(network: NetworkSettings) {
         const after = itemsRef.current.filter((entry) => ids.has(entry.id));
         const sent = after.filter((entry) => entry.status === "SENT").length;
         const left = after.length - sent;
-        if (left === 0) toast.success(`Sent ${sent} report${sent === 1 ? "" : "s"}.`);
-        else toast.warning(`Sent ${sent} of ${after.length}. ${left} still waiting — retry.`);
+        if (!options?.silent) {
+          if (left === 0) toast.success(`Sent ${sent} report${sent === 1 ? "" : "s"}.`);
+          else toast.warning(`Sent ${sent} of ${after.length}. ${left} still waiting — retry.`);
+        }
       } finally {
         flushing.current = false;
         setSyncing(false);
@@ -228,6 +304,10 @@ export function useOutbox(network: NetworkSettings) {
 
   const retryNow = useCallback(() => {
     return syncAll({ isRetry: true });
+  }, [syncAll]);
+
+  const retryFailed = useCallback(() => {
+    return syncAll({ isRetry: true, onlyFailed: true });
   }, [syncAll]);
 
   const retryItem = useCallback(
@@ -245,20 +325,40 @@ export function useOutbox(network: NetworkSettings) {
     setReady(true);
   }, []);
 
-  // Keep the latest network settings for in-flight sends, and flush the moment
-  // the connection leaves offline mode.
+  // Keep the latest network settings for in-flight sends, cancel backoff timers when offline,
+  // and auto-flush in priority order when connectivity is restored.
   useEffect(() => {
     networkRef.current = network;
-    const wasOffline = previousState.current === "offline";
+    const prev = previousState.current;
     previousState.current = network.state;
-    if (network.state !== "offline" && wasOffline) {
+    if (network.state === "offline") {
+      clearAllBackoffTimers();
+      return;
+    }
+    const leftOffline = prev === "offline";
+    const returnedHealthyOnline = network.state === "online" && prev !== "online";
+    if (leftOffline || returnedHealthyOnline) {
       void syncAll({ silent: true, isRetry: true });
     }
-  }, [network, syncAll]);
+  }, [clearAllBackoffTimers, network, syncAll]);
+
+  // Trigger priority-ordered batch sync when browser fires the native `online` event.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      if (networkRef.current.state !== "offline") {
+        void syncAll({ silent: true, isRetry: true });
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [syncAll]);
 
   const submit = useCallback(
     (input: ReportInput) => {
-      const item = createOutboxItem(input, Date.now(), crypto.randomUUID());
+      const item = createOutboxItem(input, Date.now(), crypto.randomUUID(), crypto.randomUUID());
       commit((prev) => [item, ...prev]);
       if (networkRef.current.state === "offline") {
         pushTelemetry({
@@ -283,10 +383,12 @@ export function useOutbox(network: NetworkSettings) {
       const item: OutboxItem = {
         id: localId,
         client_uuid: payload.client_uuid,
+        idempotencyKey: payload.idempotencyKey ?? payload.client_uuid,
         client_timestamp: payload.client_timestamp,
         created_at_device: payload.created_at_device,
         reporter_name: payload.reporter_name,
         location: payload.location,
+        disasterType: payload.disasterType,
         incident_type: payload.incident_type,
         urgency: payload.urgency,
         people_affected: payload.people_affected,
@@ -374,9 +476,7 @@ export function useOutbox(network: NetworkSettings) {
     }
     setBurstRunning(true);
     try {
-      const local = itemsRef.current.find(
-        (entry) => entry.test_kind === undefined,
-      );
+      const local = itemsRef.current.find((entry) => entry.test_kind === undefined);
       if (!local) {
         toast.error("Submit at least one report first, then run the burst test.");
         return;
@@ -384,16 +484,21 @@ export function useOutbox(network: NetworkSettings) {
       const original = toApiSyncPayload(local);
       const delayedTs = Date.now() - 45 * 60 * 1000;
       const delayedUuid = crypto.randomUUID();
-      const delayedLocation = `Central Highway - Km ${10 + Math.floor(Math.random() * 90)}`;
+      const delayedLocation = "560037 - Marathahalli, Kundalahalli, Doddanekundi, Munnekolala";
+      const { pincode: delayedPincode, area: delayedArea } = extractLocationMetadata(delayedLocation);
       const delayed: ApiSyncPayload = {
         id: delayedUuid,
         client_uuid: delayedUuid,
+        idempotencyKey: delayedUuid,
+        disasterType: "Flood",
         category: toApiCategory("Rescue"),
         incident_type: "Rescue",
         urgency: 4,
         people_affected: 6,
         location: delayedLocation,
-        coords: resolveZoneCoords("Central Highway"),
+        pincode: delayedPincode,
+        area: delayedArea,
+        coords: resolveZoneCoords(delayedLocation),
         notes: "Delayed relay: this message was held on a device for 45 minutes during an outage.",
         reporter_name: "Relay Node 7",
         client_timestamp: delayedTs,
@@ -436,6 +541,7 @@ export function useOutbox(network: NetworkSettings) {
     submit,
     syncAll,
     retryNow,
+    retryFailed,
     retryItem,
     runBurstTest,
     clearSynced,

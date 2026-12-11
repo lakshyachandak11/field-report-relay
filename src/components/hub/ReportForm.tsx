@@ -1,16 +1,17 @@
 import { useState, type FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { findLocationByPincode } from "@/lib/bengaluru-locations";
 import {
+  DISASTER_TYPES,
   INCIDENT_TYPES,
   URGENCY_LEVELS,
-  ZONES,
   reportInputSchema,
   type ReportInput,
 } from "@/lib/reports";
+import { cn } from "@/lib/utils";
 
-const OTHER_ZONE = "__other__";
+import { BengaluruLocationCombobox } from "./BengaluruLocationCombobox";
 
 type FieldName = keyof ReportInput;
 type Errors = Partial<Record<FieldName, string>>;
@@ -30,8 +31,8 @@ function FieldError({ id, message }: { id: string; message: string | undefined }
 
 export function ReportForm({ onSubmit }: { onSubmit: (input: ReportInput) => void }) {
   const [name, setName] = useState("");
-  const [zone, setZone] = useState("");
-  const [customLocation, setCustomLocation] = useState("");
+  const [location, setLocation] = useState("");
+  const [disasterType, setDisasterType] = useState("");
   const [incidentType, setIncidentType] = useState("");
   const [urgency, setUrgency] = useState<number | null>(null);
   const [people, setPeople] = useState("");
@@ -40,9 +41,13 @@ export function ReportForm({ onSubmit }: { onSubmit: (input: ReportInput) => voi
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const matchedByPin = findLocationByPincode(location.trim());
+    const normalizedLocation = matchedByPin ? matchedByPin.label : location;
+
     const result = reportInputSchema.safeParse({
       reporter_name: name,
-      location: zone === OTHER_ZONE ? customLocation : zone,
+      location: normalizedLocation,
+      disasterType,
       incident_type: incidentType,
       urgency: urgency ?? undefined,
       people_affected: people.trim() === "" ? undefined : Number(people),
@@ -58,8 +63,10 @@ export function ReportForm({ onSubmit }: { onSubmit: (input: ReportInput) => voi
       return;
     }
     setErrors({});
+    setLocation(result.data.location);
     onSubmit(result.data);
     // Keep the reporter and location: the next report usually comes from the same place.
+    setDisasterType("");
     setIncidentType("");
     setUrgency(null);
     setPeople("");
@@ -86,43 +93,45 @@ export function ReportForm({ onSubmit }: { onSubmit: (input: ReportInput) => voi
       </div>
 
       <div>
-        <label htmlFor="zone" className="label-caps text-muted-foreground">
-          Location / zone
+        <label htmlFor="bengaluru-location" className="label-caps text-muted-foreground">
+          Bengaluru pincode / locality
         </label>
-        <select
-          id="zone"
-          className="field mt-1.5"
-          value={zone}
-          aria-invalid={errors.location ? "true" : "false"}
-          aria-describedby={errors.location ? "location-error" : undefined}
-          onChange={(event) => setZone(event.target.value)}
-        >
-          <option value="">Select a zone…</option>
-          {ZONES.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-          <option value={OTHER_ZONE}>Other — type a location</option>
-        </select>
-        {zone === OTHER_ZONE ? (
-          <input
-            aria-label="Custom location"
-            className="field mt-2"
-            placeholder="e.g. Market Road underpass"
-            value={customLocation}
-            maxLength={120}
-            aria-invalid={errors.location ? "true" : "false"}
-            onChange={(event) => setCustomLocation(event.target.value)}
-          />
-        ) : null}
+        <BengaluruLocationCombobox
+          id="bengaluru-location"
+          value={location}
+          onChange={setLocation}
+          invalid={Boolean(errors.location)}
+          describedBy={errors.location ? "location-error" : undefined}
+        />
         <FieldError id="location-error" message={errors.location} />
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
+          <label htmlFor="disaster-type" className="label-caps text-muted-foreground">
+            Disaster type
+          </label>
+          <select
+            id="disaster-type"
+            className="field mt-1.5"
+            value={disasterType}
+            aria-invalid={errors.disasterType ? "true" : "false"}
+            aria-describedby={errors.disasterType ? "disaster-type-error" : undefined}
+            onChange={(event) => setDisasterType(event.target.value)}
+          >
+            <option value="">Select a disaster...</option>
+            {DISASTER_TYPES.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+          <FieldError id="disaster-type-error" message={errors.disasterType} />
+        </div>
+
+        <div>
           <label htmlFor="incident-type" className="label-caps text-muted-foreground">
-            Emergency type
+            Type of help needed
           </label>
           <select
             id="incident-type"
@@ -141,25 +150,25 @@ export function ReportForm({ onSubmit }: { onSubmit: (input: ReportInput) => voi
           </select>
           <FieldError id="incident-type-error" message={errors.incident_type} />
         </div>
+      </div>
 
-        <div>
-          <label htmlFor="people-affected" className="label-caps text-muted-foreground">
-            People affected
-          </label>
-          <input
-            id="people-affected"
-            className="field mt-1.5 font-mono"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            step={1}
-            value={people}
-            aria-invalid={errors.people_affected ? "true" : "false"}
-            aria-describedby={errors.people_affected ? "people-affected-error" : undefined}
-            onChange={(event) => setPeople(event.target.value)}
-          />
-          <FieldError id="people-affected-error" message={errors.people_affected} />
-        </div>
+      <div>
+        <label htmlFor="people-affected" className="label-caps text-muted-foreground">
+          People affected
+        </label>
+        <input
+          id="people-affected"
+          className="field mt-1.5 font-mono"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          step={1}
+          value={people}
+          aria-invalid={errors.people_affected ? "true" : "false"}
+          aria-describedby={errors.people_affected ? "people-affected-error" : undefined}
+          onChange={(event) => setPeople(event.target.value)}
+        />
+        <FieldError id="people-affected-error" message={errors.people_affected} />
       </div>
 
       <fieldset>

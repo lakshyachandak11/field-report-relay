@@ -104,6 +104,17 @@ export function isPacketDropped(lossPercent: number, roll: number): boolean {
   return roll * 100 < lossPercent;
 }
 
+export const MAX_AUTO_RETRIES = 5;
+
+/** Exponential backoff with 0-25% jitter (base 1000ms, capped at 16000ms). */
+export function computeBackoffDelayMs(attempt: number, jitterRoll: number = 0): number {
+  const baseMs = 1000;
+  const capMs = 16_000;
+  const exp = Math.min(capMs, baseMs * Math.pow(2, Math.max(0, attempt - 1)));
+  const jitter = Math.round(exp * 0.25 * clamp(jitterRoll, 0, 1));
+  return exp + jitter;
+}
+
 export function matchesPreset(settings: NetworkSettings, preset: NetworkPreset): boolean {
   if (preset.settings.state === "offline") {
     return settings.state === "offline";

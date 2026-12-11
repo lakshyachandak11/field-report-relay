@@ -1,11 +1,23 @@
 import { z } from "zod";
 
-export const ZONES = [
-  "Sector 4 - North Bridge",
-  "Ward 12 - Lowland School",
-  "Riverside Colony",
-  "Central Highway",
+import {
+  BENGALURU_LOCATIONS,
+  parseLocationParts,
+  resolveBengaluruCoords,
+} from "./bengaluru-locations";
+
+export const ZONES = BENGALURU_LOCATIONS.map((loc) => loc.label);
+
+export const DISASTER_TYPES = [
+  "Flood",
+  "Storm",
+  "Earthquake",
+  "Fire",
+  "Landslide",
+  "Heatwave",
+  "Other",
 ] as const;
+export type DisasterType = (typeof DISASTER_TYPES)[number];
 
 export const INCIDENT_TYPES = ["Medical", "Rescue", "Water/Food", "Shelter"] as const;
 export type IncidentType = (typeof INCIDENT_TYPES)[number];
@@ -49,6 +61,10 @@ export const STALE_AFTER_MS = 10 * 60 * 1000;
 export const CRITICAL_SCORE = 75;
 /** Distance threshold (in meters) for flagging nearby same-category duplicates. */
 export const NEARBY_DUPLICATE_METERS = 100;
+
+export function isDisasterType(value: string): value is DisasterType {
+  return DISASTER_TYPES.some((d) => d === value);
+}
 
 export function isIncidentType(value: string): value is IncidentType {
   return INCIDENT_TYPES.some((t) => t === value);
@@ -96,15 +112,6 @@ export interface ZoneCoords {
   lng: number;
 }
 
-const ZONE_COORDS: Record<(typeof ZONES)[number], ZoneCoords> = {
-  "Sector 4 - North Bridge": { lat: 12.925, lng: 77.546 },
-  "Ward 12 - Lowland School": { lat: 12.931, lng: 77.552 },
-  "Riverside Colony": { lat: 12.918, lng: 77.539 },
-  "Central Highway": { lat: 12.942, lng: 77.561 },
-};
-
-const DEFAULT_COORDS: ZoneCoords = { lat: 12.928, lng: 77.548 };
-
 export function toApiCategory(incidentType: IncidentType): ApiCategory {
   switch (incidentType) {
     case "Medical":
@@ -132,10 +139,15 @@ export function toIncidentType(category: ApiCategory): IncidentType {
 }
 
 export function resolveZoneCoords(location: string): ZoneCoords {
-  for (const zone of ZONES) {
-    if (zone === location) return ZONE_COORDS[zone];
-  }
-  return DEFAULT_COORDS;
+  return resolveBengaluruCoords(location);
+}
+
+export function extractLocationMetadata(location: string): {
+  pincode: string | null;
+  area: string;
+} {
+  const parts = parseLocationParts(location);
+  return { pincode: parts.pincode, area: parts.areaText };
 }
 
 function toRad(deg: number): number {
@@ -175,9 +187,10 @@ export const reportInputSchema = z.object({
   location: z
     .string()
     .trim()
-    .min(1, "Choose or type a location")
-    .max(120, "Keep the location under 120 characters"),
-  incident_type: z.enum(INCIDENT_TYPES, { error: "Choose an emergency type" }),
+    .min(1, "Choose or type a Bengaluru pincode or locality")
+    .max(200, "Keep the location under 200 characters"),
+  disasterType: z.enum(DISASTER_TYPES, { error: "Choose a disaster type" }),
+  incident_type: z.enum(INCIDENT_TYPES, { error: "Choose the type of help needed" }),
   urgency: z
     .number({ error: "Choose an urgency level" })
     .int("Choose an urgency level")
@@ -211,11 +224,15 @@ export type SyncResult = z.infer<typeof syncResultSchema>;
 export interface ApiSyncPayload {
   id: string;
   client_uuid: string;
+  idempotencyKey?: string | undefined;
+  disasterType: DisasterType;
   category: ApiCategory;
   incident_type: IncidentType;
   urgency: number;
   people_affected: number;
   location: string;
+  pincode?: string | null;
+  area?: string;
   coords: ZoneCoords;
   notes: string;
   reporter_name: string;
@@ -230,11 +247,15 @@ export interface ApiSyncPayload {
 export const fieldReportSchema = z.object({
   id: z.string(),
   client_uuid: z.string(),
+  idempotencyKey: z.string().optional(),
+  disasterType: z.enum(DISASTER_TYPES).default("Other").catch("Other"),
   category: z.enum(API_CATEGORIES),
   incident_type: z.enum(INCIDENT_TYPES),
   urgency: z.number(),
   people_affected: z.number(),
   location: z.string(),
+  pincode: z.string().nullable().optional(),
+  area: z.string().optional(),
   coords: z.object({ lat: z.number(), lng: z.number() }),
   notes: z.string(),
   reporter_name: z.string(),

@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 
+import { parseLocationParts } from "@/lib/bengaluru-locations";
 import { formatDelay, isStale, isUnassigned } from "@/lib/dashboard";
 import {
   API_STATUSES,
@@ -82,7 +83,7 @@ export function PriorityTable({
             {[
               "Priority",
               "Location",
-              "Incident",
+              "Disaster & Help Needed",
               "People",
               "Device vs. synced time",
               "Duplicates",
@@ -102,6 +103,9 @@ export function PriorityTable({
             const stale = !resolved && isStale(report, now);
             const highlighted = unassigned || stale;
             const saving = savingId === report.id;
+            const locationParts = parseLocationParts(report.location);
+            const pincode = report.pincode ?? locationParts.pincode;
+            const areaText = report.area ?? locationParts.areaText;
 
             return (
               <tr
@@ -118,9 +122,19 @@ export function PriorityTable({
                 <td className="px-3 py-3">
                   <PriorityBadge score={report.priority_score} />
                 </td>
-                <td className="max-w-64 px-3 py-3">
-                  <p className="font-medium">{report.location}</p>
-                  <p className="text-xs text-muted-foreground">
+                <td className="max-w-68 px-3 py-3">
+                  <div className="flex flex-wrap items-start gap-1.5">
+                    {pincode ? (
+                      <span
+                        data-testid="row-pincode-badge"
+                        className="shrink-0 rounded-sm border border-input bg-secondary px-1.5 py-0.5 font-mono text-xs font-semibold"
+                      >
+                        {pincode}
+                      </span>
+                    ) : null}
+                    <p className="font-medium leading-snug">{areaText}</p>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     Reported by {report.reporter_name}
                   </p>
                   {report.notes ? (
@@ -128,8 +142,16 @@ export function PriorityTable({
                   ) : null}
                 </td>
                 <td className="px-3 py-3 whitespace-nowrap">
-                  <p className="font-medium">{report.category}</p>
-                  <p className="font-mono text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      data-testid="disaster-type-badge"
+                      className="rounded-sm border border-primary/30 bg-secondary px-1.5 py-0.5 font-mono text-xs font-semibold text-foreground"
+                    >
+                      {report.disasterType}
+                    </span>
+                    <span className="font-medium">{report.incident_type}</span>
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">
                     Urgency {report.urgency}/5
                   </p>
                 </td>

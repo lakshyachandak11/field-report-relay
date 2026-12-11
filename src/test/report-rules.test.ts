@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { findOutOfOrderIds, needsAttention, splitByResolved } from "@/lib/dashboard";
+import { filterAndSortReports, findOutOfOrderIds, needsAttention, splitByResolved } from "@/lib/dashboard";
 import { createOutboxItem, parseOutbox } from "@/lib/outbox";
 import { computePriorityScore, reportInputSchema, type FieldReport, type ReportInput } from "@/lib/reports";
 
 const valid: ReportInput = {
   reporter_name: "Meera Nair",
-  location: "Riverside Colony",
+  location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+  disasterType: "Flood",
   incident_type: "Medical",
   urgency: 4,
   people_affected: 5,
@@ -22,12 +23,22 @@ describe("report form validation", () => {
     const result = reportInputSchema.safeParse({
       reporter_name: "   ",
       location: "",
+      disasterType: "",
       incident_type: "",
       urgency: undefined,
       people_affected: undefined,
       notes: "",
     });
     expect(result.success).toBe(false);
+  });
+
+  it("requires a valid disasterType", () => {
+    expect(
+      reportInputSchema.safeParse({ ...valid, disasterType: "Volcano" }).success,
+    ).toBe(false);
+    expect(
+      reportInputSchema.safeParse({ ...valid, disasterType: "Storm" }).success,
+    ).toBe(true);
   });
 
   it("rejects zero or negative people affected", () => {
@@ -50,12 +61,13 @@ function report(overrides: Partial<FieldReport>): FieldReport {
   return {
     id: "r1",
     client_uuid: "c1",
+    disasterType: "Flood",
     category: "Medical",
     incident_type: "Medical",
     urgency: 3,
     people_affected: 4,
-    location: "Riverside Colony",
-    coords: { lat: 12.918, lng: 77.539 },
+    location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+    coords: { lat: 12.9352, lng: 77.6245 },
     notes: "",
     reporter_name: "A",
     client_timestamp: minutesAgo(5),
@@ -120,6 +132,27 @@ describe("out-of-order arrivals", () => {
       synced_at_server: isoMinutesAgo(1),
     });
     expect([...findOutOfOrderIds([late, onTime])]).toEqual(["late"]);
+  });
+});
+
+describe("coordinator queue filtering", () => {
+  it("filters by disasterType and helpType", () => {
+    const floodMed = report({ id: "a", disasterType: "Flood", incident_type: "Medical" });
+    const stormRescue = report({ id: "b", disasterType: "Storm", incident_type: "Rescue" });
+    expect(
+      filterAndSortReports(
+        [floodMed, stormRescue],
+        { locationQuery: "", disasterType: "Storm", helpType: "ALL" },
+        "priority",
+      ).map((r) => r.id),
+    ).toEqual(["b"]);
+    expect(
+      filterAndSortReports(
+        [floodMed, stormRescue],
+        { locationQuery: "", disasterType: "ALL", helpType: "Medical" },
+        "priority",
+      ).map((r) => r.id),
+    ).toEqual(["a"]);
   });
 });
 

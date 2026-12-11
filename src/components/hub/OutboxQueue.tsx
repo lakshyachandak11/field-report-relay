@@ -1,8 +1,16 @@
 import { format } from "date-fns";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import type { Outbox } from "@/hooks/use-outbox";
-import { needsSync, type OutboxItem, type OutboxStatus } from "@/lib/outbox";
+import { parseLocationParts } from "@/lib/bengaluru-locations";
+import {
+  formatCompactSmsPayload,
+  needsSync,
+  type OutboxItem,
+  type OutboxStatus,
+} from "@/lib/outbox";
 import { cn } from "@/lib/utils";
 
 const STATUS_STYLE: Record<OutboxStatus, { label: string; className: string; pulse?: boolean }> = {
@@ -28,11 +36,11 @@ const STATUS_STYLE: Record<OutboxStatus, { label: string; className: string; pul
 function detail(item: OutboxItem): string {
   switch (item.status) {
     case "PENDING":
-      return item.last_error ?? "Saved in localStorage — waiting to sync";
+      return item.last_error ?? "Queued in localStorage — waiting to sync";
     case "SYNCING":
       return "Sending to /api/reports/sync…";
     case "FAILED":
-      return item.last_error ?? "Sync failed — ready for retry";
+      return item.last_error ?? "Sync failed — exponential backoff or manual retry ready";
     case "SENT": {
       const count = item.duplicate_count ?? 1;
       if (item.outcome === "merged") return `Sent — merged into an existing report (${count}x)`;
@@ -43,23 +51,39 @@ function detail(item: OutboxItem): string {
 
 interface OutboxRowProps {
   item: OutboxItem;
+  copiedId: string | null;
   onRetryItem: (id: string) => void;
+  onCopySms: (item: OutboxItem) => void;
 }
 
-function OutboxRow({ item, onRetryItem }: OutboxRowProps) {
+function OutboxRow({ item, copiedId, onRetryItem, onCopySms }: OutboxRowProps) {
   const status = STATUS_STYLE[item.status];
   const canRetry = item.status === "FAILED" || item.status === "PENDING";
+  const locationParts = parseLocationParts(item.location);
+  const isCopied = copiedId === item.id;
 
   return (
     <li data-testid="outbox-item" data-status={item.status} className="px-4 py-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <div className="min-w-0">
-          <p className="truncate font-medium">{item.location}</p>
-          <p className="text-sm text-muted-foreground">
-            {item.incident_type} · Urgency {item.urgency} · {item.people_affected} people
+          <div className="flex flex-wrap items-center gap-1.5">
+            {locationParts.pincode ? (
+              <span className="shrink-0 rounded-sm border border-input bg-secondary px-1.5 py-0.5 font-mono text-xs font-semibold">
+                {locationParts.pincode}
+              </span>
+            ) : null}
+            <p className="truncate font-medium">{locationParts.areaText}</p>
+          </div>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            <span className="rounded-sm border border-input bg-secondary px-1.5 py-0.25 font-mono text-xs font-semibold text-foreground">
+              {item.disasterType}
+            </span>
+            <span>{item.incident_type}</span>
+            <span>· Urgency {item.urgency}</span>
+            <span>· {item.people_affected} people</span>
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {canRetry ? (
             <Button
               type="button"
@@ -85,21 +109,40 @@ function OutboxRow({ item, onRetryItem }: OutboxRowProps) {
           </span>
         </div>
       </div>
+
       <p className="mt-1.5 text-sm">{detail(item)}</p>
       {item.notes ? <p className="mt-1 text-xs text-muted-foreground">{item.notes}</p> : null}
-      <p className="mt-1 font-mono text-xs text-muted-foreground">
-        {item.test_kind === "duplicate" ? "TEST · duplicate copy · " : null}
-        {item.test_kind === "delayed" ? "TEST · delayed report · " : null}
-        client_timestamp {item.client_timestamp} ({format(new Date(item.client_timestamp), "d MMM HH:mm:ss")})
-        {" · "}id {item.client_uuid.slice(0, 8)}
-        {item.attempts > 0 ? ` · ${item.attempts} attempt${item.attempts === 1 ? "" : "s"}` : null}
-      </p>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="font-mono text-xs text-muted-foreground">
+          {item.test_kind === "duplicate" ? "TEST · duplicate copy · " : null}
+          {item.test_kind === "delayed" ? "TEST · delayed report · " : null}
+          client_timestamp {item.client_timestamp} (
+          {format(new Date(item.client_timestamp), "d MMM HH:mm:ss")})
+          {" · "}id {item.client_uuid.slice(0, 8)}
+          {" · "}retries {item.attempts}
+        </p>
+
+        {item.status !== "SENT" ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            data-testid="copy-sms-button"
+            className="h-7 px-2 font-mono text-xs"
+            onClick={() => onCopySms(item)}
+          >
+            {isCopied ? "Copied SMS!" : "Copy Compact SMS Payload"}
+          </Button>
+        ) : null}
+      </div>
     </li>
   );
 }
 
 export function OutboxQueue({ outbox }: { outbox: Outbox }) {
   const { items, ready, syncing, burstRunning } = outbox;
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const waiting = items.filter(needsSync).length;
   const hasSent = items.some((item) => item.status === "SENT");
 
@@ -108,6 +151,22 @@ export function OutboxQueue({ outbox }: { outbox: Outbox }) {
     SYNCING: items.filter((item) => item.status === "SYNCING").length,
     SENT: items.filter((item) => item.status === "SENT").length,
     FAILED: items.filter((item) => item.status === "FAILED").length,
+  };
+
+  const handleCopySms = async (item: OutboxItem) => {
+    const sms = formatCompactSmsPayload(item);
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(sms);
+      }
+      setCopiedId(item.id);
+      toast.success(`Copied compact SMS payload: ${sms}`);
+      setTimeout(() => {
+        setCopiedId((prev) => (prev === item.id ? null : prev));
+      }, 2000);
+    } catch {
+      toast.info(sms);
+    }
   };
 
   return (
@@ -151,6 +210,15 @@ export function OutboxQueue({ outbox }: { outbox: Outbox }) {
           <Button
             type="button"
             variant="outline"
+            data-testid="retry-failed-button"
+            onClick={() => void outbox.retryFailed()}
+            disabled={syncing || counts.FAILED === 0}
+          >
+            Retry Failed{counts.FAILED > 0 ? ` (${counts.FAILED})` : ""}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => void outbox.runBurstTest()}
             disabled={burstRunning}
           >
@@ -178,7 +246,9 @@ export function OutboxQueue({ outbox }: { outbox: Outbox }) {
             <OutboxRow
               key={item.id}
               item={item}
+              copiedId={copiedId}
               onRetryItem={(id) => void outbox.retryItem(id)}
+              onCopySms={(entry) => void handleCopySms(entry)}
             />
           ))}
         </ul>

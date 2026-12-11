@@ -1,0 +1,108 @@
+560001 - MG Road, Cubbon Park, Vidhana Soudha, Raj Bhavan
+560002 - Bangalore City, Kalasipalyam, KR Market, Avenue Road
+560003 - Malleshwaram, Palace Guttahalli, Vyalikaval
+560004 - Basavanagudi, Lalbagh, Mavalli, Shankarapuram, VV Puram
+560005 - Frazer Town, Cooke Town, Cox Town, Richards Town
+560006 - JC Nagar, Munireddypalya, Matadahalli
+560007 - Air Force Hospital, Agram
+560008 - Halasuru (Ulsoor), Jogupalya, Cambridge Layout, Someshwarpura
+560009 - KG Road, Gandhinagar, Majestic
+560010 - Rajajinagar (1st to 6th Block), Prakash Nagar, Milk Colony
+560011 - Jayanagar (1st to 4th Block), Madhavan Park
+560012 - Science Institute (IISc), Sadashivanagar
+560013 - Jalahalli, Jalahalli West
+560014 - Jalahalli East, Air Force Station Jalahalli
+560015 - Bahubali Nagar, Sharadamba Nagar
+560016 - Dooravani Nagar, Ramamurthy Nagar, ITI Colony
+560017 - Vimanapura, HAL, Murugeshpalya, Konena Agrahara
+560018 - Chamrajpet, Azad Nagar, Raghavendra Colony
+560019 - Gavipuram, Hanumanthanagar, Kempegowda Nagar
+560020 - Seshadripuram, Kumara Park West, Nehru Nagar
+560021 - Srirampuram, Gayathri Nagar, Okalipuram
+560022 - Yeshwanthpur, Goraguntepalya, Subedarpalya
+560023 - Magadi Road, Agrahara Dasarahalli, Cholourpalya
+560024 - Hebbal, Kempapura, Dasarahalli (Hebbal)
+560025 - Richmond Town, Langford Town, Shanti Nagar, Residency Road
+560026 - Deepanjali Nagar, Bapuji Nagar, Mysore Road, Nayandahalli
+560027 - Wilson Garden, Sampangi Rama Nagar, Hombegowda Nagar
+560028 - Tyagarajanagar, Yediyur
+560029 - Dharmaram College, Tavarekere, Bhavani Nagar, Gurappanapalya
+560030 - Adugodi, Lakkasandra, Audugodi Police Quarters
+560032 - RT Nagar, Ganganagar, Sultanpalya, Manorayanapalya
+560033 - Maruthi Sevanagar, Banaswadi (Old), Jeevanahalli
+560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra
+560035 - Carmelaram, Sarjapur Road (parts), Doddakannelli, Kaikondrahalli
+560036 - Krishnarajapuram (KR Puram), Devasandra, Battarahalli
+560037 - Marathahalli, Kundalahalli, Doddanekundi, Munnekolala
+560038 - Indiranagar (1st & 2nd Stage), HAL 2nd Stage, Defence Colony
+560039 - Nayandahalli, Pantharapalya
+560040 - Vijayanagar, Chandra Layout, RPC Layout, Attiguppe
+560041 - Jayanagar (4th T Block, 9th Block), Tilak Nagar, Swagath Road
+560042 - Sivan Chetty Gardens, Bharathi Nagar, Commercial Street
+560043 - Banaswadi, Kalyan Nagar, HRBR Layout, Horamavu, Kammanahalli
+560045 - Arabic College, Nagawara, Kadugondanahalli (KG Halli), Venkateshpura
+560046 - Benson Town, Jayamahal, Nandi Durga Road
+560047 - Vivek Nagar, Ejipura, Neelasandra, Austin Town
+560048 - Mahadevapura, Hoodi, Garudacharpalya, Singayyanapalya
+560049 - Virgonagar, Bhattarahalli, Medahalli, Avalahalli
+560050 - Banashankari (1st Stage, 3rd Stage), Ashok Nagar, Srinagar, Kathriguppe
+560051 - HKP Road, Shivajinagar
+560052 - Vasanth Nagar, Cunningham Road, Palace Road
+560053 - Chickpet, Balepet, Mamulpet, Cottonpet
+560054 - Mathikere, Gokula, MS Ramaiah Nagar, BEL Road
+560055 - Mahalakshmi Layout, Nandini Layout
+560056 - Bangalore University, Gnana Bharathi, Mallathahalli, Ullal
+560057 - Peenya (1st & 2nd Stage), Dasarahalli (Tumkur Road), T Dasarahalli
+560058 - Peenya Small Industries, Laggere, Hegganahalli
+560059 - RV Niketan, Pattanagere, Mylasandra
+560060 - Kengeri, Kengeri Satellite Town, Kommaghatta
+560061 - Subramanyapura, Chikkalasandra, Uttarahalli, Gubbalala
+560062 - Doddakallasandra, Konanakunte, Vasanthapura, Anjanapura
+560063 - Yelahanka Air Force Station, Bagalur Cross
+560064 - Yelahanka, Yelahanka New Town, Attur Layout, Kogilu
+560065 - GKVK, Jakkur, Amruthahalli, Allalasandra
+560066 - Whitefield, ITPL, Nallurhalli, Siddapura, Ramagondanahalli
+560067 - Kadugodi, Belathur, Kannamangala, Seegehalli
+560068 - Bommanahalli, Madiwala, Roopena Agrahara, Hongasandra, Begur
+560069 - Jayanagar East, Byrasandra
+560070 - Banashankari 2nd Stage, Padmanabhanagar, Yarab Nagar
+560071 - Domlur, EGL, Amarjyothi Layout
+560072 - Nagarbhavi (1st & 2nd Stage), Papareddypalya, Annapoorneshwari Nagar
+560073 - Bagalagunte, Chikkabanavara, Hesaraghatta Road, Nagasandra
+560074 - Kumbalgodu, Kambipura
+560075 - New Thippasandra, GM Palya, Jeevan Bima Nagar, HAL 3rd Stage
+560076 - Bannerghatta Road, BTM 2nd Stage, Bilekahalli, Arekere, Hulimavu
+560077 - Kothanur, Hennur, Geddalahalli, Gubbi Cross
+560078 - JP Nagar (1st to 8th Phase), Kumaraswamy Layout, Yelachenahalli, Puttenahalli
+560079 - Basaveshwaranagar, Kamakshipalya, KHB Colony
+560080 - Sadashivanagar (Upper Palace Orchards), Armane Nagar
+560082 - Jayanagar (5th, 6th, 7th, 8th Blocks), Sangam Circle
+560083 - Bannerghatta, Gottigere, Kalena Agrahara, Kammanahalli (BG Road)
+560084 - St. Thomas Town, Kacharkanahalli, Lingarajapuram
+560085 - Banashankari 3rd Stage (IT Colony), Hosakerehalli, Girinagar, Ittamadu
+560086 - Mahalakshmipuram, West of Chord Road, Kurubarahalli
+560087 - Varthur, Gunjur, Balagere, Panathur
+560090 - Tarabanahalli, Chikkajala
+560091 - Viswaneedam, Herohalli, Byadarahalli, Sunkadakatte
+560092 - Sahakara Nagar, Kodigehalli, Byatarayanapura, Bhadrappa Layout
+560093 - CV Raman Nagar, Kaggadasapura, Nagavarapalya
+560094 - Sanjay Nagar, RMV 2nd Stage, Dollars Colony, Geddalahalli
+560095 - Koramangala (2nd Block, ST Bed), Madiwala (parts)
+560096 - Nandini Layout (parts), Krishnananda Nagar
+560097 - Vidyaranyapura, Tindlu, Doddabommasandra
+560098 - Rajarajeshwari Nagar (RR Nagar), BEML Layout, Halagevaderahalli
+560099 - Bommasandra, Hebbagodi, Chandapura, Muthanallur
+560100 - Electronic City (Phase 1 & 2), Konappana Agrahara, Doddathoguru
+560102 - HSR Layout (Sectors 1 to 7), Agara, Parangipalya
+560103 - Bellandur, Devarabisanahalli, Kariyammana Agrahara, Ibblur
+560104 - Hampi Nagar, Vijayanagar 2nd Stage
+560105 - Jigani, Hennagara
+560107 - Soladevanahalli, Achitnagar
+560108 - Thalaghattapura, Raghuvanahalli, Vajarahalli
+560110 - Kudlu, Kudlu Gate, Singasandra, Harlur
+562106 - Anekal
+562107 - Attibele
+562110 - Devanahalli, Kempegowda International Airport (KIAL)
+562114 - Hoskote
+562123 - Nelamangala
+562125 - Sarjapur

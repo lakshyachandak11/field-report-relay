@@ -1,4 +1,63 @@
-import { CRITICAL_SCORE, STALE_AFTER_MS, normalizeApiStatus, type FieldReport } from "./reports";
+import { matchesLocationFilter, parseLocationParts } from "./bengaluru-locations";
+import {
+  CRITICAL_SCORE,
+  STALE_AFTER_MS,
+  normalizeApiStatus,
+  type DisasterType,
+  type FieldReport,
+  type IncidentType,
+} from "./reports";
+
+export type QueueSortMode = "priority" | "pincode" | "area";
+
+export interface QueueFilterOptions {
+  locationQuery: string;
+  disasterType: DisasterType | "ALL";
+  helpType: IncidentType | "ALL";
+}
+
+export function filterAndSortReports(
+  reports: FieldReport[],
+  filters: string | QueueFilterOptions,
+  sortMode: QueueSortMode,
+): FieldReport[] {
+  const opts: QueueFilterOptions =
+    typeof filters === "string"
+      ? { locationQuery: filters, disasterType: "ALL", helpType: "ALL" }
+      : filters;
+
+  const filtered = reports.filter((r) => {
+    if (opts.locationQuery.trim() && !matchesLocationFilter(r.location, opts.locationQuery)) {
+      return false;
+    }
+    if (opts.disasterType !== "ALL" && r.disasterType !== opts.disasterType) {
+      return false;
+    }
+    if (opts.helpType !== "ALL" && r.incident_type !== opts.helpType) {
+      return false;
+    }
+    return true;
+  });
+
+  switch (sortMode) {
+    case "priority":
+      return filtered.toSorted(
+        (a, b) => b.priority_score - a.priority_score || b.client_timestamp - a.client_timestamp,
+      );
+    case "pincode":
+      return filtered.toSorted((a, b) => {
+        const pinA = a.pincode ?? parseLocationParts(a.location).pincode ?? "999999";
+        const pinB = b.pincode ?? parseLocationParts(b.location).pincode ?? "999999";
+        return pinA.localeCompare(pinB) || b.priority_score - a.priority_score;
+      });
+    case "area":
+      return filtered.toSorted((a, b) => {
+        const areaA = a.area ?? parseLocationParts(a.location).areaText;
+        const areaB = b.area ?? parseLocationParts(b.location).areaText;
+        return areaA.localeCompare(areaB) || b.priority_score - a.priority_score;
+      });
+  }
+}
 
 export function isActive(report: FieldReport): boolean {
   return normalizeApiStatus(report.status) !== "RESOLVED";

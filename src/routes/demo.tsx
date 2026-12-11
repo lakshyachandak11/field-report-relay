@@ -22,7 +22,7 @@ const DESCRIPTION =
 export const Route = createFileRoute("/demo")({
   head: () => ({
     meta: [
-      { title: "Split Demo — Field Response Hub" },
+      { title: "Split Demo — Crisis Sync" },
       { name: "description", content: DESCRIPTION },
     ],
   }),

@@ -2,9 +2,11 @@ import { z } from "zod";
 
 import {
   API_CATEGORIES,
+  DISASTER_TYPES,
   INCIDENT_TYPES,
   NEARBY_DUPLICATE_METERS,
   computePriorityScore,
+  extractLocationMetadata,
   haversineMeters,
   isApiCategory,
   isIncidentType,
@@ -14,33 +16,46 @@ import {
   toIncidentType,
   type ApiCategory,
   type ApiReportStatus,
+  type DisasterType,
   type FieldReport,
   type IncidentType,
   type ZoneCoords,
 } from "./reports";
 
-const incomingReportSchema = z.object({
-  id: z.string().min(1).optional(),
-  client_uuid: z.string().min(1).optional(),
-  category: z.string().optional(),
-  incident_type: z.string().optional(),
-  urgency: z.coerce.number().int().min(1).max(5),
-  people_affected: z.coerce.number().int().min(1).max(1_000_000),
-  location: z.string().trim().min(1).max(120),
-  coords: z
-    .object({
-      lat: z.number(),
-      lng: z.number(),
-    })
-    .optional(),
-  notes: z.string().max(500).optional(),
-  reporter_name: z.string().trim().max(100).optional(),
-  client_timestamp: z.number().optional(),
-  created_at_device: z.string().optional(),
-  status: z.string().optional(),
-  assigned_to: z.string().nullable().optional(),
-  last_updated: z.number().optional(),
-});
+const incomingReportSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    client_uuid: z.string().min(1).optional(),
+    idempotencyKey: z.string().min(1).optional(),
+    idempotency_key: z.string().min(1).optional(),
+    disasterType: z.string().optional(),
+    disaster_type: z.string().optional(),
+    category: z.string().optional(),
+    incident_type: z.string().optional(),
+    helpType: z.string().optional(),
+    help_type: z.string().optional(),
+    emergencyType: z.string().optional(),
+    urgency: z.coerce.number().int().min(1).max(5),
+    people_affected: z.coerce.number().int().min(1).max(1_000_000),
+    location: z.string().trim().min(1).max(200),
+    coords: z
+      .object({
+        lat: z.number(),
+        lng: z.number(),
+      })
+      .optional(),
+    notes: z.string().max(500).optional(),
+    reporter_name: z.string().trim().max(100).optional(),
+    client_timestamp: z.number().optional(),
+    created_at_device: z.string().optional(),
+    status: z.string().optional(),
+    assigned_to: z.string().nullable().optional(),
+    last_updated: z.number().optional(),
+  })
+  .transform((data) => ({
+    ...data,
+    disasterType: resolveDisasterType(data.disasterType, data.disaster_type),
+  }));
 
 export interface SyncItemOutcome {
   id: string;
@@ -71,11 +86,15 @@ export interface PatchReportInput {
 interface StoredReport {
   id: string;
   client_uuid: string;
+  idempotencyKey?: string | undefined;
+  disasterType: DisasterType;
   category: ApiCategory;
   incident_type: IncidentType;
   urgency: number;
   people_affected: number;
   location: string;
+  pincode: string | null;
+  area: string;
   coords: ZoneCoords;
   notes: string;
   reporter_name: string;
@@ -87,6 +106,18 @@ interface StoredReport {
   duplicate_count: number;
   created_at_device: string;
   synced_at_server: string;
+}
+
+function resolveDisasterType(
+  rawCamel: string | undefined,
+  rawSnake: string | undefined,
+): DisasterType {
+  const candidate = (rawCamel ?? rawSnake ?? "").trim();
+  if (!candidate) return "Other";
+  for (const allowed of DISASTER_TYPES) {
+    if (allowed.toLowerCase() === candidate.toLowerCase()) return allowed;
+  }
+  return "Other";
 }
 
 function resolveCategoryPair(
@@ -115,6 +146,7 @@ function resolveCategoryPair(
 function toFieldReport(stored: StoredReport, now: number): FieldReport {
   return {
     ...stored,
+    disasterType: resolveDisasterType(stored.disasterType, undefined),
     priority_score: computePriorityScore(
       stored.urgency,
       stored.people_affected,
@@ -122,6 +154,20 @@ function toFieldReport(stored: StoredReport, now: number): FieldReport {
       now,
     ),
   };
+}
+
+function findExistingByIdOrIdempotencyKey(
+  reports: Map<string, StoredReport>,
+  id: string,
+  idempotencyKey: string | undefined,
+): StoredReport | undefined {
+  const byId = reports.get(id);
+  if (byId) return byId;
+  if (!idempotencyKey) return undefined;
+  for (const existing of reports.values()) {
+    if (existing.idempotencyKey === idempotencyKey) return existing;
+  }
+  return undefined;
 }
 
 function findNearbySameCategoryDuplicate(
@@ -160,6 +206,7 @@ function buildSeedRecords(now: number): StoredReport[] {
 
   const specs: Array<{
     id: string;
+    disasterType: DisasterType;
     category: ApiCategory;
     urgency: number;
     people_affected: number;
@@ -174,12 +221,13 @@ function buildSeedRecords(now: number): StoredReport[] {
   }> = [
     {
       id: "seed-1000-0000-0000-000000000001",
+      disasterType: "Flood",
       category: "Trapped",
       urgency: 5,
       people_affected: 14,
-      location: "Sector 4 - North Bridge",
-      coords: { lat: 12.925, lng: 77.546 },
-      notes: "14 residents stranded on bridge approach as river crest rises.",
+      location: "560001 - MG Road, Cubbon Park, Vidhana Soudha, Raj Bhavan",
+      coords: { lat: 12.9756, lng: 77.6066 },
+      notes: "14 commuters stranded near flooded MG Road metro underpass.",
       reporter_name: "Meera Nair",
       ageMinutes: 32,
       status: "UNASSIGNED",
@@ -188,12 +236,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000002",
+      disasterType: "Flood",
       category: "Medical",
       urgency: 5,
       people_affected: 9,
-      location: "Ward 12 - Lowland School",
-      coords: { lat: 12.931, lng: 77.552 },
-      notes: "Elderly shelter occupants need insulin and oxygen concentrator power.",
+      location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+      coords: { lat: 12.9352, lng: 77.6245 },
+      notes: "Ground-floor clinic inundated in 4th Block; insulin & oxygen needed.",
       reporter_name: "Dr. Kabir Sen",
       ageMinutes: 24,
       status: "UNASSIGNED",
@@ -202,12 +251,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000003",
-      category: "Food/Water",
+      disasterType: "Fire",
+      category: "Medical",
       urgency: 4,
       people_affected: 28,
-      location: "Riverside Colony",
-      coords: { lat: 12.918, lng: 77.539 },
-      notes: "Clean drinking water exhausted; mains submerged since morning.",
+      location: "560066 - Whitefield, ITPL, Nallurhalli, Siddapura, Ramagondanahalli",
+      coords: { lat: 12.9698, lng: 77.75 },
+      notes: "Transformer & warehouse fire near ITPL main gate; smoke inhalation triage needed.",
       reporter_name: "Arjun Patel",
       ageMinutes: 19,
       status: "UNASSIGNED",
@@ -216,12 +266,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000004",
+      disasterType: "Storm",
       category: "Infrastructure",
       urgency: 4,
       people_affected: 18,
-      location: "Central Highway",
-      coords: { lat: 12.942, lng: 77.561 },
-      notes: "Culvert washout blocking ambulance route; barricades needed.",
+      location: "560070 - Banashankari 2nd Stage, Padmanabhanagar, Yarab Nagar",
+      coords: { lat: 12.9255, lng: 77.5698 },
+      notes: "Fallen avenue trees and snapped power lines blocking ambulance route.",
       reporter_name: "Rohan Verma",
       ageMinutes: 22,
       status: "IN_PROGRESS",
@@ -230,12 +281,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000005",
+      disasterType: "Flood",
       category: "Medical",
       urgency: 4,
       people_affected: 6,
-      location: "Ward 12 - Lowland School (East Gate)",
-      coords: { lat: 12.9313, lng: 77.5522 },
-      notes: "Second call from east gate reporting urgent medical supplies needed.",
+      location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+      coords: { lat: 12.9355, lng: 77.6247 },
+      notes: "Second medical distress call ~40m east of Koramangala 4th Block clinic.",
       reporter_name: "Sonia Das",
       ageMinutes: 5,
       status: "UNASSIGNED",
@@ -244,12 +296,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000006",
+      disasterType: "Flood",
       category: "Trapped",
       urgency: 3,
       people_affected: 7,
-      location: "Riverside Colony",
-      coords: { lat: 12.9195, lng: 77.5405 },
-      notes: "Family on second floor terrace requesting inflatable boat pickup.",
+      location: "560103 - Bellandur, Devarabisanahalli, Kariyammana Agrahara, Ibblur",
+      coords: { lat: 12.926, lng: 77.6762 },
+      notes: "Bellandur Lake overflow; apartment basement flooded, boat evacuation requested.",
       reporter_name: "Neha Kulkarni",
       ageMinutes: 12,
       status: "ASSIGNED",
@@ -258,12 +311,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000007",
+      disasterType: "Storm",
       category: "Food/Water",
       urgency: 3,
       people_affected: 22,
-      location: "Sector 4 - North Bridge",
-      coords: { lat: 12.9265, lng: 77.5475 },
-      notes: "Relief camp requesting dry rations and infant formula.",
+      location: "560038 - Indiranagar (1st & 2nd Stage), HAL 2nd Stage, Defence Colony",
+      coords: { lat: 12.9784, lng: 77.6408 },
+      notes: "Tree-fall power outage in 2nd Stage; community kitchen needs water & infant formula.",
       reporter_name: "Vikram Joshi",
       ageMinutes: 8,
       status: "IN_PROGRESS",
@@ -272,12 +326,13 @@ function buildSeedRecords(now: number): StoredReport[] {
     },
     {
       id: "seed-1000-0000-0000-000000000008",
+      disasterType: "Storm",
       category: "Medical",
       urgency: 2,
       people_affected: 3,
-      location: "Central Highway",
-      coords: { lat: 12.9435, lng: 77.5625 },
-      notes: "Minor lacerations treated by mobile clinic; evacuated safely.",
+      location: "560011 - Jayanagar (1st to 4th Block), Madhavan Park",
+      coords: { lat: 12.9299, lng: 77.5838 },
+      notes: "Minor injuries from fallen branch near Madhavan Park during squall.",
       reporter_name: "Ananya Roy",
       ageMinutes: 40,
       status: "RESOLVED",
@@ -296,14 +351,19 @@ function buildSeedRecords(now: number): StoredReport[] {
       spec.category,
       spec.coords,
     );
+    const { pincode, area } = extractLocationMetadata(spec.location);
     records.push({
       id: spec.id,
       client_uuid: spec.id,
+      idempotencyKey: spec.id,
+      disasterType: spec.disasterType,
       category: spec.category,
       incident_type: toIncidentType(spec.category),
       urgency: spec.urgency,
       people_affected: spec.people_affected,
       location: spec.location,
+      pincode,
+      area,
       coords: spec.coords,
       notes: spec.notes,
       reporter_name: spec.reporter_name,
@@ -320,8 +380,10 @@ function buildSeedRecords(now: number): StoredReport[] {
   return records;
 }
 
-export function createReportStore() {
-  const reports = new Map<string, StoredReport>();
+export function createReportStore(
+  backingMap: Map<string, StoredReport> = new Map<string, StoredReport>(),
+) {
+  const reports = backingMap;
 
   const sync = (rawBody: unknown, now: number = Date.now()): SyncBatchResponse => {
     const entries = Array.isArray(rawBody) ? rawBody : [rawBody];
@@ -338,27 +400,33 @@ export function createReportStore() {
         throw new Error(`Invalid report payload: ${parsed.error.issues[0]?.message ?? "bad input"}`);
       }
       const data = parsed.data;
-      const categoryPair = resolveCategoryPair(data.category, data.incident_type);
+      const disasterType = data.disasterType;
+      const categoryPair = resolveCategoryPair(
+        data.category,
+        data.incident_type ?? data.helpType ?? data.help_type ?? data.emergencyType,
+      );
       if (!categoryPair) {
         throw new Error(
-          `Invalid category or incident_type. Expected one of ${API_CATEGORIES.join(", ")} or ${INCIDENT_TYPES.join(", ")}`,
+          `Invalid category or help type. Expected one of ${API_CATEGORIES.join(", ")} or ${INCIDENT_TYPES.join(", ")}`,
         );
       }
 
       const id = data.id ?? data.client_uuid ?? crypto.randomUUID();
       const clientUuid = data.client_uuid ?? id;
+      const idempotencyKey = data.idempotencyKey ?? data.idempotency_key ?? clientUuid;
       const parsedDeviceTs = data.created_at_device ? Date.parse(data.created_at_device) : Number.NaN;
       const clientTimestamp =
         data.client_timestamp ?? (Number.isFinite(parsedDeviceTs) ? parsedDeviceTs : now);
       const createdAtDevice = data.created_at_device ?? new Date(clientTimestamp).toISOString();
       const coords = data.coords ?? resolveZoneCoords(data.location);
+      const { pincode, area } = extractLocationMetadata(data.location);
       const notes = (data.notes ?? "").trim();
       const reporterName =
         data.reporter_name && data.reporter_name.length > 0 ? data.reporter_name : "Field Reporter";
       const incomingStatus = data.status ? (normalizeApiStatus(data.status) ?? "UNASSIGNED") : "UNASSIGNED";
       const assignedTo = normalizeAssignedTo(data.assigned_to);
 
-      const existing = reports.get(id);
+      const existing = findExistingByIdOrIdempotencyKey(reports, id, idempotencyKey);
       if (existing) {
         if (clientTimestamp < existing.client_timestamp) {
           // Out-of-order stale packet: ignore older client_timestamp.
@@ -384,16 +452,21 @@ export function createReportStore() {
           clientTimestamp === existing.client_timestamp
             ? {
                 ...existing,
+                idempotencyKey: existing.idempotencyKey ?? idempotencyKey,
                 duplicate_count: existing.duplicate_count + 1,
                 synced_at_server: nowIso,
               }
             : {
                 ...existing,
+                idempotencyKey: existing.idempotencyKey ?? idempotencyKey,
+                disasterType,
                 category: categoryPair.category,
                 incident_type: categoryPair.incident_type,
                 urgency: data.urgency,
                 people_affected: data.people_affected,
                 location: data.location,
+                pincode,
+                area,
                 coords,
                 notes,
                 reporter_name: reporterName,
@@ -404,7 +477,7 @@ export function createReportStore() {
                 synced_at_server: nowIso,
               };
 
-        reports.set(id, updated);
+        reports.set(existing.id, updated);
         results.push({
           id: updated.id,
           outcome: "merged",
@@ -432,11 +505,15 @@ export function createReportStore() {
       const created: StoredReport = {
         id,
         client_uuid: clientUuid,
+        idempotencyKey,
+        disasterType,
         category: categoryPair.category,
         incident_type: categoryPair.incident_type,
         urgency: data.urgency,
         people_affected: data.people_affected,
         location: data.location,
+        pincode,
+        area,
         coords,
         notes,
         reporter_name: reporterName,
@@ -538,23 +615,18 @@ export function createReportStore() {
 
 export type ReportStore = ReturnType<typeof createReportStore>;
 
-const GLOBAL_STORE_KEY = Symbol.for("crisis_sync.shared_report_store.v1");
+const GLOBAL_MAP_KEY = Symbol.for("crisis_sync.shared_report_map.v2");
 
-function isReportStore(value: unknown): value is ReportStore {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "sync" in value &&
-    "list" in value &&
-    "patch" in value &&
-    "seed" in value
-  );
+function isStoredReportMap(value: unknown): value is Map<string, StoredReport> {
+  return value instanceof Map;
 }
 
 export function getSharedReportStore(): ReportStore {
-  const existing: unknown = Reflect.get(globalThis, GLOBAL_STORE_KEY);
-  if (isReportStore(existing)) return existing;
-  const created = createReportStore();
-  Reflect.set(globalThis, GLOBAL_STORE_KEY, created);
-  return created;
+  const existing: unknown = Reflect.get(globalThis, GLOBAL_MAP_KEY);
+  if (isStoredReportMap(existing)) {
+    return createReportStore(existing);
+  }
+  const map = new Map<string, StoredReport>();
+  Reflect.set(globalThis, GLOBAL_MAP_KEY, map);
+  return createReportStore(map);
 }

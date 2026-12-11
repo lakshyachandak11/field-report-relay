@@ -26,9 +26,9 @@ export const Route = createFileRoute("/")({
   validateSearch: z.object({ view: z.string().optional() }),
   head: () => ({
     meta: [
-      { title: "Field Response Hub — Low-Connectivity Reporting" },
+      { title: "Crisis Sync — Low-Connectivity Reporting" },
       { name: "description", content: DESCRIPTION },
-      { property: "og:title", content: "Field Response Hub — Low-Connectivity Reporting" },
+      { property: "og:title", content: "Crisis Sync — Low-Connectivity Reporting" },
       { property: "og:description", content: DESCRIPTION },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

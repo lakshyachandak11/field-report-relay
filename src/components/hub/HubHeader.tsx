@@ -52,8 +52,8 @@ export function HubHeader({ view, waitingCount, network }: HubHeaderProps) {
       <div className="mx-auto max-w-[1600px] px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
           <div className="min-w-0">
-            <p className="font-display text-2xl leading-none font-semibold tracking-wide uppercase">
-              Field Response Hub
+            <p className="font-display text-2xl leading-none font-bold tracking-tight text-topbar-foreground sm:text-[1.65rem]">
+              Crisis <span className="font-semibold text-accent">Sync</span>
             </p>
             <div className="mt-1 flex flex-wrap items-center gap-2.5">
               <p className="label-caps text-topbar-muted">Low-connectivity reporting</p>

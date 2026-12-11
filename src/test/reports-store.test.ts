@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { fieldReportSchema } from "@/lib/reports";
 import { createReportStore } from "@/lib/reports-store";
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
@@ -12,11 +13,12 @@ describe("shared backend report store", () => {
     const first = store.sync(
       {
         id: "r-1",
+        disasterType: "Flood",
         category: "Medical",
         urgency: 4,
         people_affected: 5,
-        location: "Sector 4 - North Bridge",
-        coords: { lat: 12.925, lng: 77.546 },
+        location: "560001 - MG Road, Cubbon Park, Vidhana Soudha, Raj Bhavan",
+        coords: { lat: 12.9756, lng: 77.6066 },
         notes: "Initial call",
         client_timestamp: NOW - 5 * 60_000,
       },
@@ -29,11 +31,12 @@ describe("shared backend report store", () => {
       [
         {
           id: "r-1",
+          disasterType: "Flood",
           category: "Medical",
           urgency: 1,
           people_affected: 1,
-          location: "Sector 4 - North Bridge",
-          coords: { lat: 12.925, lng: 77.546 },
+          location: "560001 - MG Road, Cubbon Park, Vidhana Soudha, Raj Bhavan",
+          coords: { lat: 12.9756, lng: 77.6066 },
           notes: "Stale older message",
           client_timestamp: NOW - 20 * 60_000,
         },
@@ -48,16 +51,18 @@ describe("shared backend report store", () => {
     expect(storedAfterStale).toHaveLength(1);
     expect(storedAfterStale[0]?.notes).toBe("Initial call");
     expect(storedAfterStale[0]?.urgency).toBe(4);
+    expect(storedAfterStale[0]?.disasterType).toBe("Flood");
 
     // Exact timestamp duplicate increments duplicate_count
     store.sync(
       {
         id: "r-1",
+        disasterType: "Flood",
         category: "Medical",
         urgency: 4,
         people_affected: 5,
-        location: "Sector 4 - North Bridge",
-        coords: { lat: 12.925, lng: 77.546 },
+        location: "560001 - MG Road, Cubbon Park, Vidhana Soudha, Raj Bhavan",
+        coords: { lat: 12.9756, lng: 77.6066 },
         notes: "Initial call",
         client_timestamp: NOW - 5 * 60_000,
       },
@@ -71,11 +76,12 @@ describe("shared backend report store", () => {
     store.sync(
       {
         id: "orig-1",
+        disasterType: "Flood",
         category: "Trapped",
         urgency: 5,
         people_affected: 4,
-        location: "Bridge West",
-        coords: { lat: 12.925, lng: 77.546 },
+        location: "560070 - Banashankari 2nd Stage, Padmanabhanagar, Yarab Nagar",
+        coords: { lat: 12.9255, lng: 77.5698 },
         client_timestamp: NOW - 2 * 60_000,
       },
       NOW,
@@ -85,11 +91,12 @@ describe("shared backend report store", () => {
     const nearbySame = store.sync(
       {
         id: "dup-near",
+        disasterType: "Flood",
         category: "Trapped",
         urgency: 4,
         people_affected: 4,
-        location: "Bridge West Approach",
-        coords: { lat: 12.9252, lng: 77.5462 },
+        location: "560070 - Banashankari 2nd Stage, Padmanabhanagar, Yarab Nagar",
+        coords: { lat: 12.9257, lng: 77.57 },
         client_timestamp: NOW - 60_000,
       },
       NOW,
@@ -100,11 +107,12 @@ describe("shared backend report store", () => {
     const nearbyDiff = store.sync(
       {
         id: "diff-cat",
+        disasterType: "Storm",
         category: "Medical",
         urgency: 4,
         people_affected: 2,
-        location: "Bridge West Approach",
-        coords: { lat: 12.9252, lng: 77.5462 },
+        location: "560070 - Banashankari 2nd Stage, Padmanabhanagar, Yarab Nagar",
+        coords: { lat: 12.9257, lng: 77.57 },
         client_timestamp: NOW - 30_000,
       },
       NOW,
@@ -118,18 +126,20 @@ describe("shared backend report store", () => {
       [
         {
           id: "low",
+          disasterType: "Heatwave",
           category: "Food/Water",
           urgency: 1,
           people_affected: 2,
-          location: "Zone A",
+          location: "560004 - Basavanagudi, Lalbagh, Mavalli, Shankarapuram, VV Puram",
           client_timestamp: NOW - 1 * 60_000, // 15 + 4 + 1 = 20
         },
         {
           id: "high",
+          disasterType: "Flood",
           category: "Medical",
           urgency: 4,
           people_affected: 12,
-          location: "Zone B",
+          location: "560066 - Whitefield, ITPL, Nallurhalli, Siddapura, Ramagondanahalli",
           client_timestamp: NOW - 4 * 60_000, // 60 + 24 + 4 = 88
         },
       ],
@@ -147,10 +157,11 @@ describe("shared backend report store", () => {
     store.sync(
       {
         id: "r-patch",
+        disasterType: "Storm",
         category: "Medical",
         urgency: 3,
         people_affected: 3,
-        location: "Zone C",
+        location: "560011 - Jayanagar (1st to 4th Block), Madhavan Park",
         client_timestamp: NOW - 30 * 60_000,
       },
       NOW,
@@ -175,5 +186,71 @@ describe("shared backend report store", () => {
     );
     expect(oldUnassigned.length).toBeGreaterThanOrEqual(2);
     expect(seeded.some((r) => r.possible_duplicate_of !== null)).toBe(true);
+    expect(seeded.every((r) => /^\d{6}\s-/.test(r.location) && r.pincode !== null)).toBe(true);
+    expect(seeded.some((r) => r.disasterType === "Flood")).toBe(true);
+    expect(seeded.some((r) => r.disasterType === "Storm")).toBe(true);
+    expect(seeded.some((r) => r.disasterType === "Fire")).toBe(true);
+    for (const item of seeded) {
+      expect(() => fieldReportSchema.parse(item)).not.toThrow();
+    }
+  });
+
+  it("defaults missing or legacy disasterType to Other without throwing validation errors", () => {
+    const store = createReportStore();
+    store.sync(
+      {
+        id: "legacy-1",
+        category: "Medical",
+        urgency: 3,
+        people_affected: 2,
+        location: "560004 - Basavanagudi, Lalbagh, Mavalli, Shankarapuram, VV Puram",
+        client_timestamp: NOW - 60_000,
+      },
+      NOW,
+    );
+    const list = store.list(NOW);
+    expect(list[0]?.disasterType).toBe("Other");
+
+    const parsedLegacy = fieldReportSchema.parse({
+      ...list[0],
+      disasterType: undefined,
+    });
+    expect(parsedLegacy.disasterType).toBe("Other");
+  });
+
+  it("deduplicates incoming reports by idempotencyKey even across distinct ids", () => {
+    const store = createReportStore();
+    const first = store.sync(
+      {
+        id: "client-attempt-1",
+        idempotencyKey: "idem-key-xyz",
+        disasterType: "Flood",
+        category: "Trapped",
+        urgency: 5,
+        people_affected: 4,
+        location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+        client_timestamp: NOW - 2 * 60_000,
+      },
+      NOW,
+    );
+    expect(first.outcome).toBe("inserted");
+
+    const retryAfterDroppedAck = store.sync(
+      {
+        id: "client-attempt-2",
+        idempotencyKey: "idem-key-xyz",
+        disasterType: "Flood",
+        category: "Trapped",
+        urgency: 5,
+        people_affected: 4,
+        location: "560034 - Koramangala (1st, 3rd, 4th, 5th, 6th, 7th, 8th Blocks), Jakkasandra",
+        client_timestamp: NOW - 2 * 60_000,
+      },
+      NOW,
+    );
+    expect(retryAfterDroppedAck.outcome).toBe("merged");
+    expect(retryAfterDroppedAck.id).toBe("client-attempt-1");
+    expect(store.list(NOW)).toHaveLength(1);
+    expect(store.list(NOW)[0]?.duplicate_count).toBe(2);
   });
 });

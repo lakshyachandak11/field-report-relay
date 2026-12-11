@@ -1,10 +1,15 @@
 import { z } from "zod";
 
+import { parseLocationParts } from "./bengaluru-locations";
 import {
+  DISASTER_TYPES,
   INCIDENT_TYPES,
+  extractLocationMetadata,
   resolveZoneCoords,
   toApiCategory,
   type ApiSyncPayload,
+  type DisasterType,
+  type IncidentType,
   type ReportInput,
   type ReportPayload,
 } from "./reports";
@@ -13,6 +18,13 @@ export const OUTBOX_STORAGE_KEY = "field-hub-outbox-v1";
 
 export const OUTBOX_STATUSES = ["PENDING", "SYNCING", "SENT", "FAILED"] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+
+const HELP_TYPE_PRIORITY_WEIGHT: Record<IncidentType, number> = {
+  Medical: 30,
+  Rescue: 25,
+  "Water/Food": 10,
+  Shelter: 5,
+};
 
 const rawStatusSchema = z.enum([
   "PENDING",
@@ -45,10 +57,13 @@ export const storedOutboxItemSchema = z.object({
   /** Local row id; a test duplicate shares its client_uuid with the original. */
   id: z.string(),
   client_uuid: z.string(),
+  idempotencyKey: z.string().optional(),
   client_timestamp: z.number().optional(),
   created_at_device: z.string(),
   reporter_name: z.string(),
   location: z.string(),
+  disasterType: z.enum(DISASTER_TYPES).optional(),
+  disaster_type: z.enum(DISASTER_TYPES).optional(),
   incident_type: z.enum(INCIDENT_TYPES),
   urgency: z.number(),
   people_affected: z.number(),
@@ -66,11 +81,13 @@ export const storedOutboxItemSchema = z.object({
 export interface OutboxItem {
   id: string;
   client_uuid: string;
+  idempotencyKey: string;
   client_timestamp: number;
   created_at_device: string;
   reporter_name: string;
   location: string;
-  incident_type: (typeof INCIDENT_TYPES)[number];
+  disasterType: DisasterType;
+  incident_type: IncidentType;
   urgency: number;
   people_affected: number;
   notes: string;
@@ -88,11 +105,13 @@ export function createOutboxItem(
   input: ReportInput,
   now: number = Date.now(),
   uuid: string = crypto.randomUUID(),
+  idempotencyKey: string = crypto.randomUUID(),
 ): OutboxItem {
   return {
     ...input,
     id: uuid,
     client_uuid: uuid,
+    idempotencyKey,
     client_timestamp: now,
     created_at_device: new Date(now).toISOString(),
     coords: resolveZoneCoords(input.location),
@@ -107,6 +126,7 @@ export function toPayload(item: OutboxItem): ReportPayload {
     created_at_device: item.created_at_device,
     reporter_name: item.reporter_name,
     location: item.location,
+    disasterType: item.disasterType,
     incident_type: item.incident_type,
     urgency: item.urgency,
     people_affected: item.people_affected,
@@ -115,14 +135,19 @@ export function toPayload(item: OutboxItem): ReportPayload {
 }
 
 export function toApiSyncPayload(item: OutboxItem): ApiSyncPayload {
+  const { pincode, area } = extractLocationMetadata(item.location);
   return {
     id: item.client_uuid,
     client_uuid: item.client_uuid,
+    idempotencyKey: item.idempotencyKey,
+    disasterType: item.disasterType,
     category: toApiCategory(item.incident_type),
     incident_type: item.incident_type,
     urgency: item.urgency,
     people_affected: item.people_affected,
     location: item.location,
+    pincode,
+    area,
     coords: item.coords ?? resolveZoneCoords(item.location),
     notes: item.notes,
     reporter_name: item.reporter_name,
@@ -132,6 +157,27 @@ export function toApiSyncPayload(item: OutboxItem): ApiSyncPayload {
     assigned_to: null,
     last_updated: item.client_timestamp,
   };
+}
+
+export function outboxSyncScore(item: OutboxItem): number {
+  return (
+    item.urgency * 15 +
+    HELP_TYPE_PRIORITY_WEIGHT[item.incident_type] +
+    item.people_affected * 2
+  );
+}
+
+/** Priority-first ordering for syncing: highest urgency/medical/rescue score first, then oldest. */
+export function compareOutboxPriority(a: OutboxItem, b: OutboxItem): number {
+  return outboxSyncScore(b) - outboxSyncScore(a) || a.client_timestamp - b.client_timestamp;
+}
+
+/** Compact plain-text SMS relay string when cellular data is unavailable. */
+export function formatCompactSmsPayload(item: OutboxItem): string {
+  const { pincode, areaText } = parseLocationParts(item.location);
+  const locToken = pincode ?? areaText;
+  const details = item.notes.trim() || `${areaText} (U${item.urgency}, ${item.people_affected} ppl)`;
+  return `CRISIS-SYNC | ${locToken} | ${item.disasterType} | ${item.incident_type} | ${details}`;
 }
 
 /** Parses what was saved on the device. A report caught mid-send goes back to PENDING. */
@@ -158,6 +204,8 @@ export function parseOutbox(raw: string | null): OutboxItem[] {
           : 0;
     items.push({
       ...data,
+      idempotencyKey: data.idempotencyKey ?? data.client_uuid,
+      disasterType: data.disasterType ?? data.disaster_type ?? "Other",
       client_timestamp: clientTimestamp,
       status: normalizeStatus(data.status),
     });

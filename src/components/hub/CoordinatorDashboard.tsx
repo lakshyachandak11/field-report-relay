@@ -1,17 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistance } from "date-fns";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { parseLocationParts } from "@/lib/bengaluru-locations";
 import {
+  filterAndSortReports,
   findOutOfOrderIds,
   isStale,
   isUnassigned,
   needsAttention,
   splitByResolved,
   summarize,
+  type QueueSortMode,
 } from "@/lib/dashboard";
-import { STATUS_LABELS, type ApiReportStatus } from "@/lib/reports";
+import {
+  DISASTER_TYPES,
+  INCIDENT_TYPES,
+  STATUS_LABELS,
+  isDisasterType,
+  isIncidentType,
+  type ApiReportStatus,
+  type DisasterType,
+  type IncidentType,
+} from "@/lib/reports";
 import {
   listReports,
   REPORTS_QUERY_KEY,
@@ -52,6 +65,22 @@ function Kpi({
   );
 }
 
+function LocationChip({ report }: { report: FieldReport }) {
+  const parts = parseLocationParts(report.location);
+  const pincode = report.pincode ?? parts.pincode;
+  const areaText = report.area ?? parts.areaText;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {pincode ? (
+        <span className="rounded-sm border border-input bg-secondary px-1.5 py-0.5 font-mono text-xs font-semibold">
+          {pincode}
+        </span>
+      ) : null}
+      <span>{areaText}</span>
+    </span>
+  );
+}
+
 function attentionReason(report: FieldReport, now: number): string {
   const stale = isStale(report, now);
   const unassigned = isUnassigned(report);
@@ -61,8 +90,17 @@ function attentionReason(report: FieldReport, now: number): string {
   return `${STATUS_LABELS[report.status]} · untouched for ${since} (>10m)`;
 }
 
+function isSortMode(value: string): value is QueueSortMode {
+  return value === "priority" || value === "pincode" || value === "area";
+}
+
 export function CoordinatorDashboard() {
   const queryClient = useQueryClient();
+  const [locationFilter, setLocationFilter] = useState("");
+  const [disasterFilter, setDisasterFilter] = useState<DisasterType | "ALL">("ALL");
+  const [helpFilter, setHelpFilter] = useState<IncidentType | "ALL">("ALL");
+  const [sortMode, setSortMode] = useState<QueueSortMode>("priority");
+
   const query = useQuery({
     queryKey: REPORTS_QUERY_KEY,
     queryFn: listReports,
@@ -104,7 +142,16 @@ export function CoordinatorDashboard() {
   const stats = summarize(reports, now);
   const attention = reports.filter((report) => needsAttention(report, now));
   const outOfOrderIds = findOutOfOrderIds(reports);
-  const { queue, archive } = splitByResolved(reports);
+  const { queue: rawQueue, archive: rawArchive } = splitByResolved(reports);
+  const filters = {
+    locationQuery: locationFilter,
+    disasterType: disasterFilter,
+    helpType: helpFilter,
+  };
+  const queue = filterAndSortReports(rawQueue, filters, sortMode);
+  const archive = filterAndSortReports(rawArchive, filters, sortMode);
+  const hasActiveFilter =
+    locationFilter.trim().length > 0 || disasterFilter !== "ALL" || helpFilter !== "ALL";
   const timeline = reports.toSorted((a, b) => b.client_timestamp - a.client_timestamp);
   const savingId = mutation.isPending ? mutation.variables.id : null;
 
@@ -185,7 +232,11 @@ export function CoordinatorDashboard() {
                 <PriorityBadge score={report.priority_score} />
                 <div className="min-w-0">
                   <p className="truncate font-medium">
-                    {report.location} — {report.category}
+                    <LocationChip report={report} /> —{" "}
+                    <span className="rounded-sm border border-warning/50 bg-card/70 px-1.5 py-0.25 font-mono text-xs font-semibold">
+                      {report.disasterType}
+                    </span>{" "}
+                    {report.incident_type}
                   </p>
                   <p className="font-mono text-xs text-warning-foreground">
                     {attentionReason(report, now)}
@@ -198,19 +249,97 @@ export function CoordinatorDashboard() {
       </section>
 
       <section aria-labelledby="queue-heading" className="rounded-lg border bg-card">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">
-          <h2 id="queue-heading" className="font-display text-2xl font-semibold uppercase">
-            Priority queue
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Open cases only · sorted by (urgency × 15) + (people × 2) + age_in_minutes
-          </p>
+        <div className="border-b px-4 py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 id="queue-heading" className="font-display text-2xl font-semibold uppercase">
+              Priority queue
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              Open cases only · sorted by (urgency × 15) + (people × 2) + age_in_minutes
+            </p>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <div className="relative min-w-56 flex-1">
+              <label htmlFor="location-filter" className="sr-only">
+                Filter by Bengaluru pincode or area
+              </label>
+              <input
+                id="location-filter"
+                data-testid="location-filter-input"
+                type="search"
+                value={locationFilter}
+                onChange={(event) => setLocationFilter(event.target.value)}
+                placeholder="Filter by pincode (560034) or area (Koramangala)…"
+                className="min-h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            </div>
+            <label className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+              <span className="uppercase">Disaster</span>
+              <select
+                aria-label="Filter by disaster type"
+                data-testid="disaster-filter-select"
+                value={disasterFilter}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (val === "ALL") setDisasterFilter("ALL");
+                  else if (isDisasterType(val)) setDisasterFilter(val);
+                }}
+                className="min-h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <option value="ALL">All disasters</option>
+                {DISASTER_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 font-mono text-xs text-muted-foreground">
+              <span className="uppercase">Help</span>
+              <select
+                aria-label="Filter by type of help needed"
+                data-testid="help-filter-select"
+                value={helpFilter}
+                onChange={(event) => {
+                  const val = event.target.value;
+                  if (val === "ALL") setHelpFilter("ALL");
+                  else if (isIncidentType(val)) setHelpFilter(val);
+                }}
+                className="min-h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <option value="ALL">All help types</option>
+                {INCIDENT_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-mono text-muted-foreground">
+              <span className="uppercase">Sort</span>
+              <select
+                aria-label="Sort priority queue"
+                data-testid="queue-sort-select"
+                value={sortMode}
+                onChange={(event) => {
+                  if (isSortMode(event.target.value)) setSortMode(event.target.value);
+                }}
+                className="min-h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <option value="priority">Priority Score</option>
+                <option value="pincode">Pincode (Asc)</option>
+                <option value="area">Area / Locality (A–Z)</option>
+              </select>
+            </label>
+          </div>
         </div>
         {queue.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
             {reports.length === 0
               ? "No reports on the server yet. Submit one from the Field Reporter or click 'Seed Demo Data'."
-              : "No open cases. Resolved cases are in the archive below."}
+              : hasActiveFilter
+                ? "No open cases match the active filters."
+                : "No open cases. Resolved cases are in the archive below."}
           </p>
         ) : (
           <PriorityTable
@@ -272,7 +401,11 @@ export function CoordinatorDashboard() {
               <TimePair report={report} outOfOrder={outOfOrderIds.has(report.id)} />
               <div className="min-w-0">
                 <p className="font-medium">
-                  {report.location} — {report.category}
+                  <LocationChip report={report} /> —{" "}
+                  <span className="rounded-sm border border-input bg-secondary px-1.5 py-0.25 font-mono text-xs font-semibold">
+                    {report.disasterType}
+                  </span>{" "}
+                  {report.incident_type}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {report.reporter_name} · {report.people_affected} people ·{" "}
