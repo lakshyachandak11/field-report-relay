@@ -30,6 +30,26 @@
  */
 
 @theme inline {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "IBM Plex Sans", ui-sans-serif, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --color-critical: var(--critical);
+  --color-critical-foreground: var(--critical-foreground);
+  --color-critical-soft: var(--critical-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-topbar: var(--topbar);
+  --color-topbar-foreground: var(--topbar-foreground);
+  --color-topbar-muted: var(--topbar-muted);
+  --color-topbar-border: var(--topbar-border);
+  --color-topbar-raised: var(--topbar-raised);
+  --color-signal-online: var(--signal-online);
+  --color-signal-weak: var(--signal-weak);
+  --color-signal-offline: var(--signal-offline);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -73,26 +93,44 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.129 0.042 264.695);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.129 0.042 264.695);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.129 0.042 264.695);
-  --primary: oklch(0.208 0.042 265.755);
-  --primary-foreground: oklch(0.984 0.003 247.858);
-  --secondary: oklch(0.968 0.007 247.896);
-  --secondary-foreground: oklch(0.208 0.042 265.755);
-  --muted: oklch(0.968 0.007 247.896);
-  --muted-foreground: oklch(0.554 0.046 257.417);
-  --accent: oklch(0.968 0.007 247.896);
-  --accent-foreground: oklch(0.208 0.042 265.755);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(0.929 0.013 255.508);
-  --input: oklch(0.929 0.013 255.508);
-  --ring: oklch(0.704 0.04 256.788);
+  --radius: 0.375rem;
+  /* Paper and ink, with hazard amber for action and signal colours for state. */
+  --background: oklch(0.972 0.008 85);
+  --foreground: oklch(0.215 0.022 252);
+  --card: oklch(0.995 0.004 85);
+  --card-foreground: oklch(0.215 0.022 252);
+  --popover: oklch(0.995 0.004 85);
+  --popover-foreground: oklch(0.215 0.022 252);
+  --primary: oklch(0.255 0.03 252);
+  --primary-foreground: oklch(0.98 0.006 85);
+  --secondary: oklch(0.935 0.012 85);
+  --secondary-foreground: oklch(0.255 0.03 252);
+  --muted: oklch(0.935 0.012 85);
+  --muted-foreground: oklch(0.45 0.02 252);
+  --accent: oklch(0.83 0.16 80);
+  --accent-foreground: oklch(0.22 0.03 70);
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.985 0.004 85);
+  --border: oklch(0.865 0.014 85);
+  --input: oklch(0.8 0.016 85);
+  --ring: oklch(0.6 0.13 75);
+  --critical: oklch(0.55 0.21 27);
+  --critical-foreground: oklch(0.985 0.004 85);
+  --critical-soft: oklch(0.945 0.035 27);
+  --warning: oklch(0.83 0.16 80);
+  --warning-foreground: oklch(0.22 0.03 70);
+  --warning-soft: oklch(0.955 0.055 88);
+  --success: oklch(0.52 0.13 152);
+  --success-foreground: oklch(0.985 0.004 85);
+  --success-soft: oklch(0.945 0.04 152);
+  --topbar: oklch(0.205 0.026 252);
+  --topbar-foreground: oklch(0.96 0.008 85);
+  --topbar-muted: oklch(0.72 0.02 252);
+  --topbar-border: oklch(0.34 0.03 252);
+  --topbar-raised: oklch(0.275 0.03 252);
+  --signal-online: oklch(0.74 0.17 150);
+  --signal-weak: oklch(0.83 0.16 80);
+  --signal-offline: oklch(0.66 0.21 27);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -152,5 +190,33 @@
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-family: var(--font-sans);
   }
+}
+
+/* Shared look for form fields: tall enough to tap with gloves on. */
+@utility field {
+  width: 100%;
+  min-height: 2.75rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-input);
+  background-color: var(--color-card);
+  padding: 0.5rem 0.75rem;
+  font-size: 1rem;
+  color: var(--color-foreground);
+  &:focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--color-critical);
+  }
+}
+
+@utility label-caps {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }

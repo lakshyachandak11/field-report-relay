@@ -45,3 +45,18 @@ Common findings:
   handler.
 - Component defined inside a component: move it to module level.
 - File over 600 lines: move a component, hook or helper into its own file.
+
+## Architecture
+
+- All writes to `field_reports` go through the database functions `sync_field_report` and
+  `update_field_report_assignment`; the table grants only SELECT. Why: deduplication,
+  validation and priority scoring must run in one place and cannot be bypassed.
+- Read reports with `get_field_reports`, not a plain table select. Why: it refreshes the
+  stored priority scores, which grow with a report's age.
+- The network simulation lives only in `src/hooks/use-outbox.ts` (delay, packet loss,
+  offline) and never touches the coordinator dashboard's requests. Why: it models the
+  field device, not headquarters.
+- Outbox items carry a local `id` separate from `client_uuid`. Why: a duplicate test copy
+  shares its `client_uuid` with the original.
+- Pure rules (form validation, network defaults, stale/out-of-order checks) live in
+  `src/lib/*.ts` with tests in `src/test/`. Why: components stay free of rule logic.
