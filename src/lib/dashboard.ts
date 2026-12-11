@@ -9,6 +9,14 @@ export function isStale(report: FieldReport, now: number): boolean {
   return now - new Date(report.last_updated_at).getTime() > STALE_AFTER_MS;
 }
 
+/** Resolved cases leave the priority queue and are kept in the archive. */
+export function splitByResolved(reports: FieldReport[]) {
+  return {
+    queue: reports.filter(isActive),
+    archive: reports.filter((report) => !isActive(report)),
+  };
+}
+
 /** Open requests that nobody owns yet, or that nobody has touched for over 15 minutes. */
 export function needsAttention(report: FieldReport, now: number): boolean {
   return isActive(report) && (report.status === "Unassigned" || isStale(report, now));

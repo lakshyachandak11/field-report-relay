@@ -4,7 +4,13 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { findOutOfOrderIds, isStale, needsAttention, summarize } from "@/lib/dashboard";
+import {
+  findOutOfOrderIds,
+  isStale,
+  needsAttention,
+  splitByResolved,
+  summarize,
+} from "@/lib/dashboard";
 import { isStatus, isTeam } from "@/lib/reports";
 import {
   listReports,
@@ -94,6 +100,7 @@ export function CoordinatorDashboard() {
   const stats = summarize(reports, now);
   const attention = reports.filter((report) => needsAttention(report, now));
   const outOfOrderIds = findOutOfOrderIds(reports);
+  const { queue, archive } = splitByResolved(reports);
   const timeline = reports.toSorted(
     (a, b) => new Date(b.created_at_device).getTime() - new Date(a.created_at_device).getTime(),
   );
@@ -182,15 +189,19 @@ export function CoordinatorDashboard() {
           <h2 id="queue-heading" className="font-display text-2xl font-semibold uppercase">
             Priority queue
           </h2>
-          <p className="text-sm text-muted-foreground">Highest priority score first</p>
+          <p className="text-sm text-muted-foreground">
+            Open cases only · highest priority score first
+          </p>
         </div>
-        {reports.length === 0 ? (
+        {queue.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-            No reports have reached the server yet.
+            {reports.length === 0
+              ? "No reports have reached the server yet."
+              : "No open cases. Resolved cases are in the archive below."}
           </p>
         ) : (
           <PriorityTable
-            reports={reports}
+            reports={queue}
             outOfOrderIds={outOfOrderIds}
             now={now}
             savingId={savingId}
@@ -198,6 +209,36 @@ export function CoordinatorDashboard() {
           />
         )}
       </section>
+
+      <details data-testid="resolved-archive" className="group rounded-lg border bg-card">
+        <summary className="flex cursor-pointer flex-wrap items-baseline justify-between gap-2 px-4 py-3">
+          <h2 className="font-display text-2xl font-semibold uppercase">
+            Resolved archive ({archive.length})
+          </h2>
+          <span className="text-sm text-muted-foreground">
+            <span className="group-open:hidden">Show</span>
+            <span className="hidden group-open:inline">Hide</span>
+          </span>
+        </summary>
+        {archive.length === 0 ? (
+          <p className="border-t px-4 py-6 text-center text-sm text-muted-foreground">
+            Nothing resolved yet. A case moves here when its status is set to Resolved.
+          </p>
+        ) : (
+          <div className="border-t">
+            <p className="px-4 pt-3 text-sm text-muted-foreground">
+              Change a status back to reopen a case and return it to the priority queue.
+            </p>
+            <PriorityTable
+              reports={archive}
+              outOfOrderIds={outOfOrderIds}
+              now={now}
+              savingId={savingId}
+              onChange={handleChange}
+            />
+          </div>
+        )}
+      </details>
 
       <section aria-labelledby="timeline-heading" className="rounded-lg border bg-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b px-4 py-3">

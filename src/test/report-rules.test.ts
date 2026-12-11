@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { findOutOfOrderIds, needsAttention } from "@/lib/dashboard";
+import { findOutOfOrderIds, needsAttention, splitByResolved } from "@/lib/dashboard";
 import { parseOutbox } from "@/lib/outbox";
 import { reportInputSchema } from "@/lib/reports";
 import type { FieldReport } from "@/lib/reports-api";
@@ -82,6 +82,16 @@ describe("needs attention", () => {
     expect(
       needsAttention(report({ status: "Resolved", last_updated_at: minutesAgo(60) }), NOW),
     ).toBe(false);
+  });
+});
+
+describe("resolved archive", () => {
+  it("moves resolved cases out of the priority queue and keeps them in the archive", () => {
+    const open = report({ id: "open", status: "In Progress" });
+    const done = report({ id: "done", status: "Resolved" });
+    const { queue, archive } = splitByResolved([open, done]);
+    expect(queue.map((r) => r.id)).toEqual(["open"]);
+    expect(archive.map((r) => r.id)).toEqual(["done"]);
   });
 });
 
