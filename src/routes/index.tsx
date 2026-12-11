@@ -4,14 +4,15 @@ import { z } from "zod";
 
 import { CoordinatorDashboard } from "@/components/hub/CoordinatorDashboard";
 import { HubHeader, type HubView } from "@/components/hub/HubHeader";
+import { NetworkChaosBar } from "@/components/hub/NetworkChaosBar";
 import { ReporterView } from "@/components/hub/ReporterView";
 import { useOutbox } from "@/hooks/use-outbox";
 import {
   DEFAULT_NETWORK,
   DELAY_MAX_MS,
   PACKET_LOSS_MAX,
-  applyConnectionState,
   clamp,
+  toggleOffline,
   type NetworkSettings,
 } from "@/lib/network-sim";
 import { needsSync } from "@/lib/outbox";
@@ -45,21 +46,41 @@ function Index() {
 
   return (
     <div className="min-h-screen bg-background">
-      <HubHeader
-        view={view}
-        waitingCount={waitingCount}
-        network={network}
-        onStateChange={(state) => setNetwork((prev) => applyConnectionState(prev, state))}
-        onPacketLossChange={(value) =>
-          setNetwork((prev) => ({ ...prev, packetLoss: clamp(value, 0, PACKET_LOSS_MAX) }))
-        }
-        onDelayChange={(value) =>
-          setNetwork((prev) => ({ ...prev, delayMs: clamp(value, 0, DELAY_MAX_MS) }))
-        }
-      />
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+      <HubHeader view={view} waitingCount={waitingCount} network={network} />
+      <main className="mx-auto max-w-7xl px-4 py-6 pb-72 sm:px-6">
         {view === "coordinator" ? <CoordinatorDashboard /> : <ReporterView outbox={outbox} />}
       </main>
+      <NetworkChaosBar
+        network={network}
+        telemetry={outbox.telemetry}
+        onOfflineToggle={(offline) => setNetwork((prev) => toggleOffline(prev, offline))}
+        onPacketLossChange={(value) =>
+          setNetwork((prev) => {
+            const packetLoss = clamp(value, 0, PACKET_LOSS_MAX);
+            const nextState =
+              prev.state === "offline"
+                ? "offline"
+                : packetLoss > 0 || prev.delayMs >= 1000
+                  ? "weak"
+                  : "online";
+            return { ...prev, state: nextState, packetLoss };
+          })
+        }
+        onDelayChange={(value) =>
+          setNetwork((prev) => {
+            const delayMs = clamp(value, 0, DELAY_MAX_MS);
+            const nextState =
+              prev.state === "offline"
+                ? "offline"
+                : prev.packetLoss > 0 || delayMs >= 1000
+                  ? "weak"
+                  : "online";
+            return { ...prev, state: nextState, delayMs };
+          })
+        }
+        onSelectPreset={(preset) => setNetwork(preset.settings)}
+        onClearTelemetry={outbox.clearTelemetry}
+      />
     </div>
   );
 }

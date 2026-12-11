@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { findOutOfOrderIds, needsAttention, splitByResolved } from "@/lib/dashboard";
-import { parseOutbox } from "@/lib/outbox";
-import { reportInputSchema } from "@/lib/reports";
-import type { FieldReport } from "@/lib/reports-api";
+import { createOutboxItem, parseOutbox } from "@/lib/outbox";
+import { computePriorityScore, reportInputSchema, type FieldReport, type ReportInput } from "@/lib/reports";
 
-const valid = {
+const valid: ReportInput = {
   reporter_name: "Meera Nair",
   location: "Riverside Colony",
   incident_type: "Medical",
@@ -44,51 +43,62 @@ describe("report form validation", () => {
 });
 
 const NOW = Date.parse("2026-12-11T12:00:00Z");
-const minutesAgo = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
+const minutesAgo = (minutes: number) => NOW - minutes * 60_000;
+const isoMinutesAgo = (minutes: number) => new Date(minutesAgo(minutes)).toISOString();
 
 function report(overrides: Partial<FieldReport>): FieldReport {
   return {
     id: "r1",
     client_uuid: "c1",
-    dedup_key: "k",
-    reporter_name: "A",
-    location: "Riverside Colony",
+    category: "Medical",
     incident_type: "Medical",
     urgency: 3,
     people_affected: 4,
+    location: "Riverside Colony",
+    coords: { lat: 12.918, lng: 77.539 },
     notes: "",
-    status: "Assigned",
-    assigned_team: "Medical Unit 2",
+    reporter_name: "A",
+    client_timestamp: minutesAgo(5),
+    status: "ASSIGNED",
+    assigned_to: "Medical Unit 2",
+    last_updated: minutesAgo(5),
+    priority_score: 58,
+    possible_duplicate_of: null,
     duplicate_count: 1,
-    priority_score: 40,
-    created_at_device: minutesAgo(5),
-    synced_at_server: minutesAgo(5),
-    last_updated_at: minutesAgo(5),
+    created_at_device: isoMinutesAgo(5),
+    synced_at_server: isoMinutesAgo(5),
     ...overrides,
   };
 }
 
+describe("priority scoring formula", () => {
+  it("computes (urgency * 15) + (people_affected * 2) + age_in_minutes", () => {
+    // 4*15 + 12*2 + 4 = 60 + 24 + 4 = 88
+    expect(computePriorityScore(4, 12, minutesAgo(4), NOW)).toBe(88);
+  });
+});
+
 describe("needs attention", () => {
-  it("flags unassigned requests", () => {
-    expect(needsAttention(report({ status: "Unassigned" }), NOW)).toBe(true);
+  it("flags UNASSIGNED requests", () => {
+    expect(needsAttention(report({ status: "UNASSIGNED" }), NOW)).toBe(true);
   });
 
-  it("flags requests not updated in over 15 minutes", () => {
-    expect(needsAttention(report({ last_updated_at: minutesAgo(16) }), NOW)).toBe(true);
-    expect(needsAttention(report({ last_updated_at: minutesAgo(14) }), NOW)).toBe(false);
+  it("flags requests untouched for over 10 minutes", () => {
+    expect(needsAttention(report({ last_updated: minutesAgo(11) }), NOW)).toBe(true);
+    expect(needsAttention(report({ last_updated: minutesAgo(9) }), NOW)).toBe(false);
   });
 
   it("leaves resolved requests alone", () => {
     expect(
-      needsAttention(report({ status: "Resolved", last_updated_at: minutesAgo(60) }), NOW),
+      needsAttention(report({ status: "RESOLVED", last_updated: minutesAgo(60) }), NOW),
     ).toBe(false);
   });
 });
 
 describe("resolved archive", () => {
   it("moves resolved cases out of the priority queue and keeps them in the archive", () => {
-    const open = report({ id: "open", status: "In Progress" });
-    const done = report({ id: "done", status: "Resolved" });
+    const open = report({ id: "open", status: "IN_PROGRESS" });
+    const done = report({ id: "done", status: "RESOLVED" });
     const { queue, archive } = splitByResolved([open, done]);
     expect(queue.map((r) => r.id)).toEqual(["open"]);
     expect(archive.map((r) => r.id)).toEqual(["done"]);
@@ -99,33 +109,56 @@ describe("out-of-order arrivals", () => {
   it("flags a report that arrived after a later field event", () => {
     const onTime = report({
       id: "on-time",
-      created_at_device: minutesAgo(10),
-      synced_at_server: minutesAgo(10),
+      client_timestamp: minutesAgo(10),
+      created_at_device: isoMinutesAgo(10),
+      synced_at_server: isoMinutesAgo(10),
     });
     const late = report({
       id: "late",
-      created_at_device: minutesAgo(45),
-      synced_at_server: minutesAgo(1),
+      client_timestamp: minutesAgo(45),
+      created_at_device: isoMinutesAgo(45),
+      synced_at_server: isoMinutesAgo(1),
     });
     expect([...findOutOfOrderIds([late, onTime])]).toEqual(["late"]);
   });
 });
 
 describe("saved outbox", () => {
-  it("puts a report caught mid-send back to pending and skips broken entries", () => {
+  it("creates new items with crypto UUID, exact client_timestamp, and status PENDING", () => {
+    const item = createOutboxItem(valid, 1733900000123);
+    expect(item.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(item.client_uuid).toBe(item.id);
+    expect(item.client_timestamp).toBe(1733900000123);
+    expect(item.status).toBe("PENDING");
+  });
+
+  it("puts a report caught mid-send back to PENDING and skips broken entries", () => {
     const raw = JSON.stringify([
       {
         ...valid,
         id: "1",
         client_uuid: "u",
-        created_at_device: minutesAgo(1),
+        client_timestamp: 1733900000000,
+        created_at_device: isoMinutesAgo(1),
+        status: "SYNCING",
+        attempts: 1,
+      },
+      {
+        ...valid,
+        id: "2",
+        client_uuid: "u2",
+        created_at_device: isoMinutesAgo(2),
         status: "sending",
         attempts: 1,
       },
       { nonsense: true },
     ]);
     const items = parseOutbox(raw);
-    expect(items).toHaveLength(1);
-    expect(items[0]?.status).toBe("pending");
+    expect(items).toHaveLength(2);
+    expect(items[0]?.status).toBe("PENDING");
+    expect(items[0]?.client_timestamp).toBe(1733900000000);
+    expect(items[1]?.status).toBe("PENDING");
   });
 });

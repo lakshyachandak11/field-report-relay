@@ -1,12 +1,15 @@
-import { CRITICAL_SCORE, STALE_AFTER_MS } from "./reports";
-import type { FieldReport } from "./reports-api";
+import { CRITICAL_SCORE, STALE_AFTER_MS, normalizeApiStatus, type FieldReport } from "./reports";
 
 export function isActive(report: FieldReport): boolean {
-  return report.status !== "Resolved";
+  return normalizeApiStatus(report.status) !== "RESOLVED";
+}
+
+export function isUnassigned(report: FieldReport): boolean {
+  return normalizeApiStatus(report.status) === "UNASSIGNED";
 }
 
 export function isStale(report: FieldReport, now: number): boolean {
-  return now - new Date(report.last_updated_at).getTime() > STALE_AFTER_MS;
+  return now - report.last_updated > STALE_AFTER_MS;
 }
 
 /** Resolved cases leave the priority queue and are kept in the archive. */
@@ -17,9 +20,9 @@ export function splitByResolved(reports: FieldReport[]) {
   };
 }
 
-/** Open requests that nobody owns yet, or that nobody has touched for over 15 minutes. */
+/** Open requests that are UNASSIGNED, or that nobody has touched for over 10 minutes. */
 export function needsAttention(report: FieldReport, now: number): boolean {
-  return isActive(report) && (report.status === "Unassigned" || isStale(report, now));
+  return isActive(report) && (isUnassigned(report) || isStale(report, now));
 }
 
 /**
@@ -33,7 +36,7 @@ export function findOutOfOrderIds(reports: FieldReport[]): Set<string> {
   const ids = new Set<string>();
   let latestDeviceTime = Number.NEGATIVE_INFINITY;
   for (const report of byArrival) {
-    const deviceTime = new Date(report.created_at_device).getTime();
+    const deviceTime = report.client_timestamp;
     if (deviceTime < latestDeviceTime) ids.add(report.id);
     else latestDeviceTime = deviceTime;
   }
@@ -46,6 +49,7 @@ export function summarize(reports: FieldReport[], now: number) {
     totalActive: active.length,
     critical: active.filter((r) => r.priority_score >= CRITICAL_SCORE).length,
     duplicatesMerged: reports.reduce((sum, r) => sum + Math.max(0, r.duplicate_count - 1), 0),
+    nearbyDuplicates: reports.filter((r) => r.possible_duplicate_of !== null).length,
     attention: reports.filter((r) => needsAttention(r, now)).length,
   };
 }

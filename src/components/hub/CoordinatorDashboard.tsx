@@ -3,21 +3,22 @@ import { formatDistance } from "date-fns";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import {
   findOutOfOrderIds,
   isStale,
+  isUnassigned,
   needsAttention,
   splitByResolved,
   summarize,
 } from "@/lib/dashboard";
-import { isStatus, isTeam } from "@/lib/reports";
+import { STATUS_LABELS, type ApiReportStatus } from "@/lib/reports";
 import {
   listReports,
   REPORTS_QUERY_KEY,
   updateAssignment,
   type FieldReport,
 } from "@/lib/reports-api";
+import { cn } from "@/lib/utils";
 
 import { PriorityBadge, PriorityTable, TimePair } from "./PriorityTable";
 
@@ -53,10 +54,11 @@ function Kpi({
 
 function attentionReason(report: FieldReport, now: number): string {
   const stale = isStale(report, now);
-  const since = formatDistance(new Date(report.last_updated_at), now);
-  if (report.status === "Unassigned" && stale) return `Unassigned · no update for ${since}`;
-  if (report.status === "Unassigned") return "Unassigned";
-  return `${report.status} · no update for ${since}`;
+  const unassigned = isUnassigned(report);
+  const since = formatDistance(new Date(report.last_updated), now);
+  if (unassigned && stale) return `UNASSIGNED · untouched for ${since} (>10m)`;
+  if (unassigned) return "UNASSIGNED";
+  return `${STATUS_LABELS[report.status]} · untouched for ${since} (>10m)`;
 }
 
 export function CoordinatorDashboard() {
@@ -64,7 +66,7 @@ export function CoordinatorDashboard() {
   const query = useQuery({
     queryKey: REPORTS_QUERY_KEY,
     queryFn: listReports,
-    refetchInterval: 10_000,
+    refetchInterval: 3_000,
   });
 
   const mutation = useMutation({
@@ -73,7 +75,9 @@ export function CoordinatorDashboard() {
       queryClient.setQueryData<FieldReport[]>(REPORTS_QUERY_KEY, (prev) =>
         prev?.map((row) => (row.id === updated.id ? updated : row)),
       );
-      toast.success(`Saved: ${updated.location} is ${updated.status} · ${updated.assigned_team}`);
+      toast.success(
+        `Saved: ${updated.location} is ${STATUS_LABELS[updated.status]} · ${updated.assigned_to ?? "None"}`,
+      );
       return queryClient.invalidateQueries({ queryKey: REPORTS_QUERY_KEY });
     },
     onError: (error) => {
@@ -101,19 +105,24 @@ export function CoordinatorDashboard() {
   const attention = reports.filter((report) => needsAttention(report, now));
   const outOfOrderIds = findOutOfOrderIds(reports);
   const { queue, archive } = splitByResolved(reports);
-  const timeline = reports.toSorted(
-    (a, b) => new Date(b.created_at_device).getTime() - new Date(a.created_at_device).getTime(),
-  );
+  const timeline = reports.toSorted((a, b) => b.client_timestamp - a.client_timestamp);
   const savingId = mutation.isPending ? mutation.variables.id : null;
 
   const handleChange = (
     report: FieldReport,
-    changes: { status?: string; assigned_team?: string },
+    changes: { status?: ApiReportStatus; assigned_to?: string | null },
   ) => {
-    const status = changes.status ?? report.status;
-    const team = changes.assigned_team ?? report.assigned_team;
-    if (!isStatus(status) || !isTeam(team)) return;
-    mutation.mutate({ id: report.id, status, assigned_team: team });
+    const nextAssigned =
+      changes.assigned_to !== undefined ? changes.assigned_to : report.assigned_to;
+    let nextStatus = changes.status ?? report.status;
+    if (
+      changes.status === undefined &&
+      changes.assigned_to &&
+      report.status === "UNASSIGNED"
+    ) {
+      nextStatus = "ASSIGNED";
+    }
+    mutation.mutate({ id: report.id, status: nextStatus, assigned_to: nextAssigned });
   };
 
   return (
@@ -122,7 +131,7 @@ export function CoordinatorDashboard() {
         <div>
           <h1 className="font-display text-3xl font-semibold uppercase">Coordinator Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Updates every 10 seconds. The network simulation only affects the field device.
+            Polls GET /api/reports every 3 seconds. The network chaos simulator only affects the field device.
           </p>
         </div>
         <Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>
@@ -138,9 +147,13 @@ export function CoordinatorDashboard() {
           tone="critical"
           testId="kpi-critical"
         />
-        <Kpi label="Duplicates merged" value={stats.duplicatesMerged} testId="kpi-duplicates" />
         <Kpi
-          label="Unassigned / stale alerts"
+          label="Duplicates / nearby (<100m)"
+          value={stats.duplicatesMerged + stats.nearbyDuplicates}
+          testId="kpi-duplicates"
+        />
+        <Kpi
+          label="Unassigned / stale (>10m)"
           value={stats.attention}
           tone="warning"
           testId="kpi-attention"
@@ -156,7 +169,7 @@ export function CoordinatorDashboard() {
             Needs attention
           </h2>
           <p className="text-sm text-warning-foreground">
-            Unassigned, or not updated in over 15 minutes
+            UNASSIGNED, or untouched for over 10 minutes
           </p>
         </div>
         {attention.length === 0 ? (
@@ -172,7 +185,7 @@ export function CoordinatorDashboard() {
                 <PriorityBadge score={report.priority_score} />
                 <div className="min-w-0">
                   <p className="truncate font-medium">
-                    {report.location} — {report.incident_type}
+                    {report.location} — {report.category}
                   </p>
                   <p className="font-mono text-xs text-warning-foreground">
                     {attentionReason(report, now)}
@@ -190,13 +203,13 @@ export function CoordinatorDashboard() {
             Priority queue
           </h2>
           <p className="text-sm text-muted-foreground">
-            Open cases only · highest priority score first
+            Open cases only · sorted by (urgency × 15) + (people × 2) + age_in_minutes
           </p>
         </div>
         {queue.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted-foreground">
             {reports.length === 0
-              ? "No reports have reached the server yet."
+              ? "No reports on the server yet. Submit one from the Field Reporter or click 'Seed Demo Data'."
               : "No open cases. Resolved cases are in the archive below."}
           </p>
         ) : (
@@ -259,10 +272,11 @@ export function CoordinatorDashboard() {
               <TimePair report={report} outOfOrder={outOfOrderIds.has(report.id)} />
               <div className="min-w-0">
                 <p className="font-medium">
-                  {report.location} — {report.incident_type}
+                  {report.location} — {report.category}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {report.reporter_name} · {report.people_affected} people · {report.status}
+                  {report.reporter_name} · {report.people_affected} people ·{" "}
+                  {STATUS_LABELS[report.status]}
                 </p>
               </div>
             </li>

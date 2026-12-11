@@ -1,9 +1,15 @@
 import { format } from "date-fns";
 
+import { formatDelay, isStale, isUnassigned } from "@/lib/dashboard";
+import {
+  API_STATUSES,
+  CRITICAL_SCORE,
+  STATUS_LABELS,
+  TEAMS,
+  type ApiReportStatus,
+  type FieldReport,
+} from "@/lib/reports";
 import { cn } from "@/lib/utils";
-import { formatDelay, isStale } from "@/lib/dashboard";
-import { CRITICAL_SCORE, STATUSES, TEAMS } from "@/lib/reports";
-import type { FieldReport } from "@/lib/reports-api";
 
 export function PriorityBadge({ score }: { score: number }) {
   return (
@@ -22,7 +28,7 @@ export function PriorityBadge({ score }: { score: number }) {
 }
 
 export function TimePair({ report, outOfOrder }: { report: FieldReport; outOfOrder: boolean }) {
-  const device = new Date(report.created_at_device);
+  const device = new Date(report.client_timestamp);
   const synced = new Date(report.synced_at_server);
   const delay = synced.getTime() - device.getTime();
   return (
@@ -52,11 +58,14 @@ interface PriorityTableProps {
   outOfOrderIds: Set<string>;
   now: number;
   savingId: string | null;
-  onChange: (report: FieldReport, changes: { status?: string; assigned_team?: string }) => void;
+  onChange: (
+    report: FieldReport,
+    changes: { status?: ApiReportStatus; assigned_to?: string | null },
+  ) => void;
 }
 
 const selectClass =
-  "min-h-9 w-full min-w-36 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60";
+  "min-h-9 w-full min-w-34 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60";
 
 export function PriorityTable({
   reports,
@@ -67,7 +76,7 @@ export function PriorityTable({
 }: PriorityTableProps) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[60rem] border-collapse text-left text-sm">
+      <table className="w-full min-w-[58rem] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b bg-secondary">
             {[
@@ -88,13 +97,23 @@ export function PriorityTable({
         </thead>
         <tbody>
           {reports.map((report) => {
-            const resolved = report.status === "Resolved";
+            const resolved = report.status === "RESOLVED";
+            const unassigned = !resolved && isUnassigned(report);
+            const stale = !resolved && isStale(report, now);
+            const highlighted = unassigned || stale;
             const saving = savingId === report.id;
+
             return (
               <tr
                 key={report.id}
                 data-testid="report-row"
-                className={cn("border-b align-top last:border-b-0", resolved && "opacity-60")}
+                data-attention={highlighted ? "true" : "false"}
+                className={cn(
+                  "border-b align-top last:border-b-0",
+                  resolved && "opacity-60",
+                  unassigned && stale && "bg-critical-soft/55",
+                  highlighted && !(unassigned && stale) && "bg-warning-soft/55",
+                )}
               >
                 <td className="px-3 py-3">
                   <PriorityBadge score={report.priority_score} />
@@ -109,7 +128,7 @@ export function PriorityTable({
                   ) : null}
                 </td>
                 <td className="px-3 py-3 whitespace-nowrap">
-                  <p className="font-medium">{report.incident_type}</p>
+                  <p className="font-medium">{report.category}</p>
                   <p className="font-mono text-xs text-muted-foreground">
                     Urgency {report.urgency}/5
                   </p>
@@ -119,16 +138,27 @@ export function PriorityTable({
                   <TimePair report={report} outOfOrder={outOfOrderIds.has(report.id)} />
                 </td>
                 <td className="px-3 py-3 whitespace-nowrap">
-                  {report.duplicate_count > 1 ? (
-                    <span
-                      data-testid="duplicate-badge"
-                      className="rounded-sm border border-primary px-2 py-0.5 font-mono text-xs font-semibold"
-                    >
-                      {report.duplicate_count}x merged
-                    </span>
-                  ) : (
-                    <span className="font-mono text-xs text-muted-foreground">Single</span>
-                  )}
+                  <div className="flex flex-col items-start gap-1">
+                    {report.duplicate_count > 1 ? (
+                      <span
+                        data-testid="duplicate-badge"
+                        className="rounded-sm border border-primary px-2 py-0.5 font-mono text-xs font-semibold"
+                      >
+                        {report.duplicate_count}x merged
+                      </span>
+                    ) : null}
+                    {report.possible_duplicate_of ? (
+                      <span
+                        data-testid="possible-duplicate-badge"
+                        className="rounded-sm border border-warning bg-warning-soft px-2 py-0.5 font-mono text-xs font-semibold text-warning-foreground"
+                      >
+                        Possible dup (&lt;100m)
+                      </span>
+                    ) : null}
+                    {report.duplicate_count <= 1 && !report.possible_duplicate_of ? (
+                      <span className="font-mono text-xs text-muted-foreground">Single</span>
+                    ) : null}
+                  </div>
                 </td>
                 <td className="px-3 py-3">
                   <select
@@ -136,17 +166,25 @@ export function PriorityTable({
                     className={selectClass}
                     value={report.status}
                     disabled={saving}
-                    onChange={(event) => onChange(report, { status: event.target.value })}
+                    onChange={(event) => {
+                      const next = API_STATUSES.find((s) => s === event.target.value);
+                      if (next) onChange(report, { status: next });
+                    }}
                   >
-                    {STATUSES.map((status) => (
+                    {API_STATUSES.map((status) => (
                       <option key={status} value={status}>
-                        {status}
+                        {STATUS_LABELS[status]}
                       </option>
                     ))}
                   </select>
-                  {!resolved && isStale(report, now) ? (
-                    <p className="mt-1 font-mono text-xs font-semibold text-critical">
-                      No update in 15+ min
+                  {unassigned ? (
+                    <p className="mt-1 font-mono text-xs font-semibold text-warning-foreground uppercase">
+                      UNASSIGNED
+                    </p>
+                  ) : null}
+                  {stale ? (
+                    <p className="mt-0.5 font-mono text-xs font-semibold text-critical">
+                      Untouched &gt;10 min
                     </p>
                   ) : null}
                 </td>
@@ -154,9 +192,14 @@ export function PriorityTable({
                   <select
                     aria-label={`Team for ${report.location}`}
                     className={selectClass}
-                    value={report.assigned_team}
+                    value={report.assigned_to ?? "None"}
                     disabled={saving}
-                    onChange={(event) => onChange(report, { assigned_team: event.target.value })}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      onChange(report, {
+                        assigned_to: value === "None" ? null : value,
+                      });
+                    }}
                   >
                     {TEAMS.map((team) => (
                       <option key={team} value={team}>

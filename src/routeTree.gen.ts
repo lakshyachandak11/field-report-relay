@@ -10,33 +10,102 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DemoRouteImport } from './routes/demo'
+import { Route as ApiSeedRouteImport } from './routes/api/seed'
+import { Route as ApiReportsIndexRouteImport } from './routes/api/reports/index'
+import { Route as ApiReportsIdRouteImport } from './routes/api/reports/$id'
+import { Route as ApiReportsSyncRouteImport } from './routes/api/reports/sync'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DemoRoute = DemoRouteImport.update({
+  id: '/demo',
+  path: '/demo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiSeedRoute = ApiSeedRouteImport.update({
+  id: '/api/seed',
+  path: '/api/seed',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportsIndexRoute = ApiReportsIndexRouteImport.update({
+  id: '/api/reports/',
+  path: '/api/reports/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportsIdRoute = ApiReportsIdRouteImport.update({
+  id: '/api/reports/$id',
+  path: '/api/reports/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportsSyncRoute = ApiReportsSyncRouteImport.update({
+  id: '/api/reports/sync',
+  path: '/api/reports/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/demo': typeof DemoRoute
+  '/api/seed': typeof ApiSeedRoute
+  '/api/reports/$id': typeof ApiReportsIdRoute
+  '/api/reports/sync': typeof ApiReportsSyncRoute
+  '/api/reports/': typeof ApiReportsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/demo': typeof DemoRoute
+  '/api/seed': typeof ApiSeedRoute
+  '/api/reports/$id': typeof ApiReportsIdRoute
+  '/api/reports/sync': typeof ApiReportsSyncRoute
+  '/api/reports': typeof ApiReportsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/demo': typeof DemoRoute
+  '/api/seed': typeof ApiSeedRoute
+  '/api/reports/$id': typeof ApiReportsIdRoute
+  '/api/reports/sync': typeof ApiReportsSyncRoute
+  '/api/reports/': typeof ApiReportsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/demo'
+    | '/api/seed'
+    | '/api/reports/$id'
+    | '/api/reports/sync'
+    | '/api/reports/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/demo'
+    | '/api/seed'
+    | '/api/reports/$id'
+    | '/api/reports/sync'
+    | '/api/reports'
+  id:
+    | '__root__'
+    | '/'
+    | '/demo'
+    | '/api/seed'
+    | '/api/reports/$id'
+    | '/api/reports/sync'
+    | '/api/reports/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DemoRoute: typeof DemoRoute
+  ApiSeedRoute: typeof ApiSeedRoute
+  ApiReportsIdRoute: typeof ApiReportsIdRoute
+  ApiReportsSyncRoute: typeof ApiReportsSyncRoute
+  ApiReportsIndexRoute: typeof ApiReportsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +117,51 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/demo': {
+      id: '/demo'
+      path: '/demo'
+      fullPath: '/demo'
+      preLoaderRoute: typeof DemoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/seed': {
+      id: '/api/seed'
+      path: '/api/seed'
+      fullPath: '/api/seed'
+      preLoaderRoute: typeof ApiSeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reports/': {
+      id: '/api/reports/'
+      path: '/api/reports'
+      fullPath: '/api/reports/'
+      preLoaderRoute: typeof ApiReportsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reports/$id': {
+      id: '/api/reports/$id'
+      path: '/api/reports/$id'
+      fullPath: '/api/reports/$id'
+      preLoaderRoute: typeof ApiReportsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reports/sync': {
+      id: '/api/reports/sync'
+      path: '/api/reports/sync'
+      fullPath: '/api/reports/sync'
+      preLoaderRoute: typeof ApiReportsSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DemoRoute: DemoRoute,
+  ApiSeedRoute: ApiSeedRoute,
+  ApiReportsIdRoute: ApiReportsIdRoute,
+  ApiReportsSyncRoute: ApiReportsSyncRoute,
+  ApiReportsIndexRoute: ApiReportsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
